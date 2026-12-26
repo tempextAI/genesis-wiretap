@@ -1,0 +1,27 @@
+# Model Context Protocol, as wiretap sees it at the stdio and HTTP boundaries.
+# Assets here are the gate artifacts the v0.6.0 release needed (HISTORY [033],
+# [035]); before this connector they were typed manually into /tmp each time.
+id = "mcp"
+name = "Model Context Protocol"
+version = "0.1.0"
+owner_repo = "tempext.ai/genesis-mcp"
+protocols = ["model-context-protocol"]
+profile = "mcp"
+transports = ["stdio", "streamable-http"]
+
+blind_spots = [
+  "control exchanges only: the tap sees newline JSON-RPC frames, never raw PTY bytes or terminal state",
+  "a pinned TLS client cannot be intercepted; capture it at the stdio boundary instead",
+  "tools/list also advertises the SDK fixture tool gmcp.echo, which is not a capability of the server under test (genesis-mcp ticket agrhv5)",
+  "the negotiated protocol version is the server's answer, not proof the server implements that revision",
+  "body bounds apply: a frame above the capture bound is marked, and the marker is a capture bound rather than wire truncation",
+]
+
+[[scripts]]
+name = "sidecar-health"
+purpose = "the HTTP sidecar answers health, version, describe, and openapi, reports its build profile, and refuses an unknown route"
+
+[[compare]]
+name = "health-parity"
+red_control = "health-parity-mutant"
+red_control_note = "the mutant server changes one character of the status field, so the comparator must report divergence and exit 1"

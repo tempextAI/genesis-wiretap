@@ -1,0 +1,131 @@
+{
+  "schema": "ai.tempext.genesis-wiretap.plugin/v1",
+  "plugin": {
+    "id": "ai.tempext.nexus.mesh-observer",
+    "name": "Nexus mesh observer (fixture)",
+    "version": "0.1.0",
+    "protocols": [
+      {
+        "id": "nexus.mesh",
+        "name": "Nexus mesh observation",
+        "source_schemas": ["nexus.mesh-observation/v1"]
+      }
+    ],
+    "capabilities": { "streaming": true, "flush": true, "facets": ["topology", "task", "failure", "conversation"] }
+  },
+  "source_capture": "fixtures/nexus-mesh.jsonl",
+  "frames_sent": 6,
+  "frames_skipped": 1,
+  "observations": [
+    {
+      "id": "obs-mesh-1",
+      "observed_at_ms": 1787150000100,
+      "protocol": "nexus.mesh",
+      "kind": "coordinator-lease",
+      "summary": "coordinator 12D3KooWDyMj granted scale lease term 2",
+      "severity": "info",
+      "direction": "coordinator_to_worker",
+      "correlation": { "request_id": null, "message_id": null, "parent_id": null, "conversation_id": "mesh-epoch-2", "task_id": null, "trace_id": null },
+      "participants": [
+        { "id": "12D3KooWDyMj", "role": "coordinator", "identity": "verified" },
+        { "id": "12D3KooWJoMn", "role": "worker", "identity": "claimed" }
+      ],
+      "attributes": { "lease_id": "lease-scale-1786481074490", "ttl_ms": 15000 },
+      "facets": [
+        { "kind": "topology", "node_id": "12D3KooWDyMj", "role": "coordinator", "state": "leading", "peer_id": null, "mediated_by": null },
+        { "kind": "topology", "node_id": "12D3KooWJoMn", "role": "worker", "state": "leased", "peer_id": "12D3KooWDyMj", "mediated_by": "12D3KooWDyMj" },
+        { "kind": "conversation", "phase": "lease", "state": "granted" }
+      ],
+      "evidence": {
+        "source": "nexus-mesh-capture",
+        "source_schema": "nexus.mesh-observation/v1",
+        "source_id": "frame-lease-2",
+        "sequence": 2,
+        "captured_at_ms": 1787150000100,
+        "completeness": "complete",
+        "redaction": "none",
+        "hash_blake3": "9c3b9a04e2d54cf1a6f0b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8"
+      }
+    },
+    {
+      "id": "obs-mesh-2",
+      "observed_at_ms": 1787150000900,
+      "protocol": "nexus.mesh",
+      "kind": "task-dispatch",
+      "summary": "task task-demo-1 dispatched to worker lane mcp-evidence",
+      "severity": "info",
+      "direction": "coordinator_to_worker",
+      "correlation": { "request_id": null, "message_id": null, "parent_id": null, "conversation_id": "mesh-epoch-2", "task_id": "task-demo-1", "trace_id": null },
+      "participants": [
+        { "id": "12D3KooWDyMj", "role": "coordinator", "identity": "verified" }
+      ],
+      "attributes": {},
+      "facets": [
+        { "kind": "task", "task_id": "task-demo-1", "state": "dispatched", "repository": "genesis-wiretap", "lane": "mcp-evidence" }
+      ],
+      "evidence": {
+        "source": "nexus-mesh-capture",
+        "source_schema": "nexus.mesh-observation/v1",
+        "source_id": "frame-dispatch-4",
+        "sequence": 4,
+        "captured_at_ms": 1787150000900,
+        "completeness": "complete",
+        "redaction": "partial",
+        "hash_blake3": "1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b"
+      }
+    },
+    {
+      "id": "obs-mesh-3",
+      "observed_at_ms": 1787150001500,
+      "protocol": "nexus.mesh",
+      "kind": "worker-timeout",
+      "summary": "worker 12D3KooWJoMn missed lease renewal; mesh recorded a gap",
+      "severity": "error",
+      "direction": "worker_to_coordinator",
+      "correlation": { "request_id": null, "message_id": null, "parent_id": null, "conversation_id": "mesh-epoch-2", "task_id": "task-demo-1", "trace_id": null },
+      "participants": [
+        { "id": "12D3KooWJoMn", "role": "worker", "identity": "claimed" }
+      ],
+      "attributes": { "missed_renewals": 2 },
+      "facets": [
+        { "kind": "failure", "code": "lease-renewal-missed", "retryable": true, "cause": "no heartbeat within ttl" },
+        { "kind": "topology", "node_id": "12D3KooWJoMn", "role": "worker", "state": "stale", "peer_id": "12D3KooWDyMj", "mediated_by": "12D3KooWDyMj" },
+        { "kind": "task", "task_id": "task-demo-1", "state": "stalled", "repository": "genesis-wiretap", "lane": "mcp-evidence" }
+      ],
+      "evidence": {
+        "source": "nexus-mesh-capture",
+        "source_schema": "nexus.mesh-observation/v1",
+        "source_id": "frame-timeout-6",
+        "sequence": 6,
+        "captured_at_ms": 1787150001500,
+        "completeness": "gap",
+        "redaction": "none",
+        "hash_blake3": null
+      }
+    }
+  ],
+  "diagnostics": [
+    {
+      "severity": "warning",
+      "code": "frame-decode-partial",
+      "message": "one mesh frame carried an encrypted payload; observation emitted from envelope metadata only",
+      "frame_id": "frame-encrypted-5",
+      "retryable": false
+    }
+  ],
+  "receipt": {
+    "state": "completed",
+    "processed_frames": 6,
+    "emitted_observations": 3,
+    "diagnostics": 1,
+    "reason": null
+  },
+  "policy": [
+    "frame timestamps anchored to the capture file modification time (base epoch 1787149999000 ms); exact relative offsets are recorded per frame",
+    "1 capture entry was not fed (unparsable, invalid, or beyond the 10000 frame limit)"
+  ],
+  "stderr": [],
+  "exit": { "code": 0, "killed": false },
+  "outcome": "complete",
+  "failure": null
+}

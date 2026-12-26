@@ -1,0 +1,93 @@
+name: Bug report
+description: Report a reproducible defect in genesis-wiretap.
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Report reproducible bugs here. Do not report security vulnerabilities in public issues; follow `SECURITY.md` for private disclosure.
+  - type: input
+    id: version
+    attributes:
+      label: Binary version
+      description: Paste the exact output of `genesis-wiretap --version`.
+      placeholder: genesis-wiretap 1.0.0
+    validations:
+      required: true
+  - type: input
+    id: os_arch
+    attributes:
+      label: Operating system and architecture
+      description: State OS name, version, and CPU architecture.
+      placeholder: macOS 15.3 arm64 / Ubuntu 24.04 x86_64
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Subcommand or mode
+      description: Select the affected CLI subcommand or mode.
+      options:
+        - proxy
+        - up
+        - intercept
+        - exec
+        - stdio
+        - console
+        - workbench
+        - export
+        - import
+        - tail
+        - api
+        - run
+        - compare
+        - replay
+        - sanitize
+        - mcp-call
+        - connectors
+        - doctor
+        - library
+        - other
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction command and input
+      description: Provide the exact command line, flags, rules or capture input, and target setup needed to reproduce the issue offline.
+      placeholder: |
+        genesis-wiretap proxy --listen 127.0.0.1:8080 --upstream http://127.0.0.1:9000 --log /tmp/test.jsonl
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected output
+      description: State what you expected the command or API to return.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual output
+      description: State what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: stderr_exit
+    attributes:
+      label: Stderr and exit code
+      description: Paste relevant stderr output and the exact process exit code.
+      render: shell
+    validations:
+      required: true
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Submission checks
+      options:
+        - label: This report is not a security vulnerability (security flaws follow SECURITY.md).
+          required: true
+        - label: I removed credentials, tokens, and private keys from all pasted logs and inputs.
+          required: true

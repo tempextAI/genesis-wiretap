@@ -1,0 +1,4 @@
+{"ev":"request","seq":0,"t":0,"id":7,"method":"POST","path":"/v1/run?access_token=CANARY-query&custom=CANARY-custom&keep=yes","headers":{"Authorization":"Bearer CANARY-auth","Cookie":"session=CANARY-cookie; theme=dark","Content-Length":"78","Content-Type":"application/json","Location":"https://example.test/next?refresh_token=CANARY-location","X-Trace":"CANARY-literal","X-Author":"Ada"},"body":"{\"client_secret\":\"CANARY-json\",\"nested\":{\"note\":\"CANARY-literal\"},\"keep\":true}","side":"upstream"}
+{"ev":"response","seq":1,"t":3,"id":7,"side":"upstream","status":200,"headers":{"set-cookie":"session=CANARY-set; Path=/","content-type":"text/plain"},"body":"plain CANARY-literal text","ms":2.5,"streamed":false}
+{"ev":"note","seq":2,"t":4,"text":"note with CANARY-literal"}
+{"ev":"verdict","seq":3,"t":5,"id":7,"outcome":"identical","reasons":[]}

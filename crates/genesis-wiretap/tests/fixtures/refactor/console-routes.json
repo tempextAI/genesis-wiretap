@@ -1,0 +1,83 @@
+{
+  "proxy": {
+    "GET /__wiretap/": [
+      200,
+      "text/html; charset=utf-8",
+      "<PAGE>"
+    ],
+    "GET /__wiretap/log": [
+      404,
+      "text/plain; charset=utf-8",
+      "proxy started without --log"
+    ],
+    "GET /__wiretap/ws": [
+      400,
+      "text/plain; charset=utf-8",
+      "Connection header did not include 'upgrade'"
+    ],
+    "POST /__wiretap/replay?id=99": [
+      404,
+      "text/plain; charset=utf-8",
+      "replay: no captured request with id 99"
+    ],
+    "GET /__wiretap/missing": [
+      502,
+      "text/plain; charset=utf-8",
+      "wiretap: upstream unreachable: error sending request for url (http://127.0.0.1:<PORT>/__wiretap/missing)"
+    ]
+  },
+  "console": {
+    "GET /__wiretap/": [
+      200,
+      "text/html; charset=utf-8",
+      "<PAGE>"
+    ],
+    "GET /__wiretap/log": [
+      200,
+      "application/x-ndjson",
+      "{\"ev\":\"note\",\"seq\":0,\"t\":0,\"text\":\"kept\"}\n"
+    ],
+    "GET /__wiretap/ws": [
+      404,
+      null,
+      ""
+    ],
+    "POST /__wiretap/replay?id=99": [
+      501,
+      "text/plain; charset=utf-8",
+      "replay needs a live proxy capture; this console holds no captured requests"
+    ],
+    "GET /__wiretap/missing": [
+      404,
+      null,
+      ""
+    ]
+  },
+  "stdio": {
+    "GET /__wiretap/": [
+      200,
+      "text/html; charset=utf-8",
+      "<PAGE>"
+    ],
+    "GET /__wiretap/log": [
+      404,
+      "text/plain; charset=utf-8",
+      "tap started without --log"
+    ],
+    "GET /__wiretap/ws": [
+      400,
+      "text/plain; charset=utf-8",
+      "Connection header did not include 'upgrade'"
+    ],
+    "POST /__wiretap/replay?id=99": [
+      501,
+      "text/plain; charset=utf-8",
+      "replay needs a live proxy capture; the stdio tap has no captured HTTP requests"
+    ],
+    "GET /__wiretap/missing": [
+      404,
+      null,
+      ""
+    ]
+  }
+}

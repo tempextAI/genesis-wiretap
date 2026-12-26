@@ -1,0 +1,9 @@
+{"exit":3,"stdout":"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\"}}\n{\"jsonrpc\":\"2.0\",\"id\":\"two\",\"error\":{\"code\":-32602,\"message\":\"bad\"}}\nplain\n","stderr":"genesis-wiretap stdio: tapping `/bin/sh -c cat >/dev/null; echo '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\"}}'; echo '{\"jsonrpc\":\"2.0\",\"id\":\"two\",\"error\":{\"code\":-32602,\"message\":\"bad\"}}'; echo plain; exit 3` profile=mcp protocol=model-context-protocol framing=json-rpc-2.0-jsonl\n"}
+{"ev":"note","seq":0,"t":0,"text":"[profile] selected mcp protocol=model-context-protocol framing=json-rpc-2.0-jsonl"}
+{"ev":"request","seq":1,"t":0,"id":0,"method":"MCP RPC","path":"initialize","headers":{},"body":"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"golden\",\"version\":\"0\"}}}","side":"client"}
+{"ev":"request","seq":2,"t":0,"id":1000000,"method":"MCP NOTIFY","path":"notifications/initialized","headers":{},"body":"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}","side":"client"}
+{"ev":"request","seq":3,"t":0,"id":1,"method":"MCP RPC","path":"tools/call","headers":{},"body":"{\"jsonrpc\":\"2.0\",\"id\":\"two\",\"method\":\"tools/call\",\"params\":{\"name\":\"add\",\"arguments\":{\"a\":1}}}","side":"client"}
+{"ev":"note","seq":4,"t":0,"text":"[client] non-JSON line: not json"}
+{"ev":"response","seq":5,"t":0,"id":0,"side":"server","status":200,"headers":{},"body":"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\"}}","ms":0.0,"streamed":false}
+{"ev":"response","seq":6,"t":0,"id":1,"side":"server","status":500,"headers":{},"body":"{\"jsonrpc\":\"2.0\",\"id\":\"two\",\"error\":{\"code\":-32602,\"message\":\"bad\"}}","ms":0.0,"streamed":false}
+{"ev":"note","seq":7,"t":0,"text":"[server] non-JSON line: plain"}

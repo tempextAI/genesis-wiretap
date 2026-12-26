@@ -1,0 +1,28 @@
+# --- genesis-project-setup gitignore fragment (spine_standard: 2026-07-06) ---
+# Append to the repo's .gitignore; drop sections for harnesses not in use.
+# RULE: never ignore spine files (AGENTS.md, RESTART.md, LEARNINGS.md,
+# USER.md, HISTORY.md, CLAUDE.md, PERSONA.md, SOUL.md, MEMORIES.md).
+!USER.md
+
+# OS noise
+.DS_Store
+**/.DS_Store
+
+# Harness-local state (repo-local skill/agent/command dirs stay COMMITTED;
+# session state, worktrees, and machine-local settings do not)
+.claude/worktrees/
+.claude/settings.local.json
+.claude/scheduled_tasks.lock
+.opencode/node_modules/
+
+# gt / genesis-tasks (gt init writes its own .beads/.gitignore keeping the
+# SQLite db local while issues.jsonl/events.jsonl/config.yaml are committed
+# — do not override it)
+
+# Heavy regenerable artifacts (uncomment/extend per repo)
+# target/
+# node_modules/
+# dist/
+
+target/
+docs/book/book/

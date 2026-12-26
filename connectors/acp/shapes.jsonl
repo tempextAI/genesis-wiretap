@@ -1,0 +1,12 @@
+{"name":"initialize request","all_of":["params.protocolVersion","params.clientCapabilities"],"note":"The client proposes an ACP revision and lists its capabilities."}
+{"name":"initialize result","all_of":["result.protocolVersion","result.agentCapabilities"],"note":"The agent returns the revision and its capabilities."}
+{"name":"MCP transports","test_field":"result.agentCapabilities.mcpCapabilities","note":"The agent advertises optional transports for MCP servers."}
+{"name":"session/new request","all_of":["params.cwd","params.mcpServers"],"note":"The client supplies the working directory and MCP server configurations."}
+{"name":"session/new result","test_field":"result.sessionId","note":"Use this session ID to follow the prompt and its updates."}
+{"name":"session/prompt request","all_of":["params.sessionId","params.prompt"],"note":"The client sends content blocks to the agent."}
+{"name":"session/update notification","all_of":["params.sessionId","params.update.sessionUpdate"],"note":"The update type distinguishes message chunks from tool activity."}
+{"name":"tool update","all_of":["params.update.sessionUpdate","params.update.toolCallId"],"note":"The tool call ID links the initial call and its status changes."}
+{"name":"session/request_permission request","all_of":["params.sessionId","params.toolCall.toolCallId","params.options"],"note":"The agent asks the client to choose an option for this tool call."}
+{"name":"permission result","test_field":"result.outcome.outcome","note":"The client selects an option or reports cancellation."}
+{"name":"session/prompt result","test_field":"result.stopReason","note":"The stop reason describes how the turn ended."}
+{"name":"JSON-RPC error","all_of":["error.code","error.message"],"note":"The sender returned an error instead of a result."}

@@ -1,0 +1,249 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 520" width="1200" height="520" role="img" aria-labelledby="pipe-title pipe-desc">
+  <title id="pipe-title">Genesis Wiretap — End-to-End Capture Pipeline</title>
+  <desc id="pipe-desc">End-to-end data flow for exec, intercept, and proxy modes: client app environment injection, ephemeral 0700 SessionCa with ALPN, declarative rules engine, non-blocking async logger with sync_channel(1024), dual sink to 0600 WireEvent JSONL and 16 MiB FeedHub, and downstream consumers.</desc>
+
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+      .eyebrow { font-size: 11px; font-weight: 700; letter-spacing: 0.12em; fill: #9B9993; }
+      .h1 { font-size: 20px; font-weight: 700; fill: #CECDC3; letter-spacing: -0.01em; }
+      .pill-text { font-size: 11px; font-weight: 600; }
+      .plane-label { font-size: 10.5px; font-weight: 700; letter-spacing: 0.1em; }
+      .stage-num { font-size: 10.5px; font-weight: 700; }
+      .stage-title { font-size: 13.5px; font-weight: 700; fill: #CECDC3; }
+      .item { font-size: 11.5px; fill: #CECDC3; }
+      .sub { font-size: 11px; fill: #9B9993; }
+      .code { font-size: 11px; font-weight: 600; }
+      .footer { font-size: 11px; fill: #9B9993; }
+    </style>
+
+    <pattern id="pipe-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="0.8" fill="#282726" />
+    </pattern>
+
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1,1 L9,5 L1,9 z" fill="#68A8E0" />
+    </marker>
+    <marker id="arr-blue-rev" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M9,1 L1,5 L9,9 z" fill="#68A8E0" />
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1,1 L9,5 L1,9 z" fill="#D0A215" />
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1,1 L9,5 L1,9 z" fill="#3AA99F" />
+    </marker>
+    <marker id="arr-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1,1 L9,5 L1,9 z" fill="#A08BD6" />
+    </marker>
+  </defs>
+
+  <!-- Canvas -->
+  <rect x="0" y="0" width="1200" height="520" fill="#100F0F" />
+  <rect x="0" y="0" width="1200" height="520" fill="url(#pipe-grid)" opacity="0.6" />
+  <rect x="10" y="10" width="1180" height="500" rx="12" fill="none" stroke="#282726" stroke-width="1.5" />
+
+  <!-- Header -->
+  <text x="32" y="38" class="mono eyebrow">GENESIS WIRETAP · DATA FLOW</text>
+  <text x="32" y="63" class="sans h1">End-to-End Capture Pipeline (exec · intercept · proxy)</text>
+
+  <!-- Top Right Metrics -->
+  <g transform="translate(692, 28)">
+    <rect x="0" y="0" width="194" height="28" rx="6" fill="#1C2014" stroke="#879A39" stroke-width="1" />
+    <text x="97" y="18" text-anchor="middle" class="mono pill-text" fill="#879A39">198.38 µs p99 · 7.8k rps</text>
+
+    <rect x="204" y="0" width="148" height="28" rx="6" fill="#151E28" stroke="#68A8E0" stroke-width="1" />
+    <text x="278" y="18" text-anchor="middle" class="mono pill-text" fill="#68A8E0">sync_channel(1024)</text>
+
+    <rect x="362" y="0" width="114" height="28" rx="6" fill="#142120" stroke="#3AA99F" stroke-width="1" />
+    <text x="419" y="18" text-anchor="middle" class="mono pill-text" fill="#3AA99F">0600 atomic</text>
+  </g>
+
+  <line x1="32" y1="76" x2="1168" y2="76" stroke="#403E3C" stroke-width="1" />
+
+  <!-- ==================== ROW 1: HOT WIRE DATA PLANE ==================== -->
+  <text x="32" y="96" class="mono plane-label" fill="#68A8E0">HOT WIRE PLANE · SUB-200 µS MEDIAN P99 OVERHEAD</text>
+
+  <!-- Stage 01: Client App -->
+  <g transform="translate(32, 106)">
+    <rect x="0" y="0" width="256" height="148" rx="9" fill="#1C1B1A" stroke="#68A8E0" stroke-width="1.3" />
+    <rect x="12" y="12" width="28" height="20" rx="4" fill="#151E28" stroke="#68A8E0" stroke-width="1" />
+    <text x="26" y="26" text-anchor="middle" class="mono stage-num" fill="#68A8E0">01</text>
+    <text x="48" y="27" class="sans stage-title">Client App (exec / CLI)</text>
+
+    <line x1="12" y1="42" x2="244" y2="42" stroke="#282726" stroke-width="1" />
+
+    <text x="12" y="62" class="mono code" fill="#879A39">+ Injected proxy &amp; CA env:</text>
+    <text x="12" y="80" class="mono sub">HTTP_PROXY · HTTPS_PROXY</text>
+    <text x="12" y="96" class="mono sub">SSL_CERT_FILE · CURL_CA_BUNDLE</text>
+    <text x="12" y="112" class="mono sub">NODE_EXTRA_CA_CERTS · NO_PROXY</text>
+
+    <rect x="12" y="121" width="232" height="18" rx="4" fill="#261A18" stroke="#E6833E" stroke-width="0.8" />
+    <text x="128" y="134" text-anchor="middle" class="mono stage-num" fill="#E6833E">GENESIS_WIRETAP_* stripped</text>
+  </g>
+
+  <!-- Arrow 01 -> 02 -->
+  <line x1="288" y1="180" x2="318" y2="180" stroke="#68A8E0" stroke-width="2" marker-end="url(#arr-blue)" />
+
+  <!-- Stage 02: Ephemeral 0700 SessionCa + ALPN -->
+  <g transform="translate(324, 106)">
+    <rect x="0" y="0" width="268" height="148" rx="9" fill="#1C1B1A" stroke="#3AA99F" stroke-width="1.3" />
+    <rect x="12" y="12" width="28" height="20" rx="4" fill="#142120" stroke="#3AA99F" stroke-width="1" />
+    <text x="26" y="26" text-anchor="middle" class="mono stage-num" fill="#3AA99F">02</text>
+    <text x="48" y="27" class="sans stage-title">0700 SessionCa + ALPN</text>
+
+    <line x1="12" y1="42" x2="256" y2="42" stroke="#282726" stroke-width="1" />
+
+    <text x="12" y="62" class="sans item">Ephemeral session root CA (0700 dir)</text>
+    <text x="12" y="80" class="sans sub">Per-SNI leaf cert signed in memory</text>
+    <text x="12" y="98" class="sans sub">Removed cleanly when exec exits</text>
+
+    <g transform="translate(12, 112)">
+      <rect x="0" y="0" width="54" height="22" rx="4" fill="#282726" stroke="#3AA99F" stroke-width="0.9" />
+      <text x="27" y="15" text-anchor="middle" class="mono stage-num" fill="#3AA99F">h2</text>
+
+      <rect x="62" y="0" width="84" height="22" rx="4" fill="#282726" stroke="#68A8E0" stroke-width="0.9" />
+      <text x="104" y="15" text-anchor="middle" class="mono stage-num" fill="#68A8E0">http/1.1</text>
+
+      <rect x="154" y="0" width="90" height="22" rx="4" fill="#282726" stroke="#A08BD6" stroke-width="0.9" />
+      <text x="199" y="15" text-anchor="middle" class="mono stage-num" fill="#A08BD6">WS frames</text>
+    </g>
+  </g>
+
+  <!-- Arrow 02 -> 03 -->
+  <line x1="592" y1="180" x2="622" y2="180" stroke="#68A8E0" stroke-width="2" marker-end="url(#arr-blue)" />
+
+  <!-- Stage 03: Declarative rules Engine -->
+  <g transform="translate(628, 106)">
+    <rect x="0" y="0" width="308" height="148" rx="9" fill="#1C1B1A" stroke="#E6833E" stroke-width="1.3" />
+    <rect x="12" y="12" width="28" height="20" rx="4" fill="#261C14" stroke="#E6833E" stroke-width="1" />
+    <text x="26" y="26" text-anchor="middle" class="mono stage-num" fill="#E6833E">03</text>
+    <text x="48" y="27" class="sans stage-title">Declarative --rules Engine</text>
+
+    <line x1="12" y1="42" x2="296" y2="42" stroke="#282726" stroke-width="1" />
+
+    <text x="12" y="62" class="mono code" fill="#E6833E">Match</text>
+    <text x="72" y="62" class="sans sub">host, method, path, MCP tool</text>
+
+    <text x="12" y="81" class="mono code" fill="#D0A215">Rewrite</text>
+    <text x="72" y="81" class="sans sub">headers, body, MCP args &amp; results</text>
+
+    <text x="12" y="100" class="mono code" fill="#879A39">Mock</text>
+    <text x="72" y="100" class="sans sub">inline reply · Map Local (O_NOFOLLOW)</text>
+
+    <text x="12" y="119" class="mono code" fill="#A08BD6">Fault</text>
+    <text x="72" y="119" class="sans sub">delay_ms · rate_limit_rps · abort</text>
+
+    <text x="12" y="138" class="mono sub">strict parse (deny_unknown_fields)</text>
+  </g>
+
+  <!-- Bidirectional Arrow 03 <-> Upstream -->
+  <line x1="944" y1="180" x2="972" y2="180" stroke="#68A8E0" stroke-width="2" marker-start="url(#arr-blue-rev)" marker-end="url(#arr-blue)" />
+
+  <!-- Upstream Server -->
+  <g transform="translate(978, 106)">
+    <rect x="0" y="0" width="190" height="148" rx="9" fill="#1C1B1A" stroke="#403E3C" stroke-width="1.3" stroke-dasharray="5,3" />
+    <text x="95" y="30" text-anchor="middle" class="mono stage-num" fill="#9B9993">UPSTREAM TARGET</text>
+    <line x1="16" y1="42" x2="174" y2="42" stroke="#282726" stroke-width="1" />
+    <text x="95" y="66" text-anchor="middle" class="sans item">Origin API or MCP</text>
+    <text x="95" y="86" text-anchor="middle" class="sans sub">H2 · gRPC · GraphQL</text>
+    <text x="95" y="104" text-anchor="middle" class="sans sub">HTTP/1.1 · SSE · WS</text>
+    <rect x="16" y="116" width="158" height="20" rx="4" fill="#282726" />
+    <text x="95" y="130" text-anchor="middle" class="mono sub">bypassed on Mock</text>
+  </g>
+
+  <!-- ==================== NON-BLOCKING TAP BUS ==================== -->
+  <g>
+    <!-- Tap stubs from Stage 02 and Stage 03 into async channel bus -->
+    <path d="M458,254 L458,278 L314,278 L314,306" fill="none" stroke="#D0A215" stroke-width="1.8" marker-end="url(#arr-amber)" />
+    <path d="M782,254 L782,278 L458,278" fill="none" stroke="#D0A215" stroke-width="1.8" />
+    <circle cx="458" cy="278" r="3.5" fill="#D0A215" />
+
+    <!-- Pill on bus -->
+    <rect x="478" y="266" width="286" height="23" rx="11" fill="#211D14" stroke="#D0A215" stroke-width="1" />
+    <text x="621" y="281" text-anchor="middle" class="mono stage-num" fill="#D0A215">non-blocking tap · zero disk wait</text>
+  </g>
+
+  <!-- ==================== ROW 2: ASYNC EVIDENCE & CONSUMER PLANE ==================== -->
+  <text x="32" y="298" class="mono plane-label" fill="#3AA99F">ASYNC EVIDENCE &amp; CONSUMER PLANE</text>
+
+  <!-- Stage 04: Async Non-Blocking Logger -->
+  <g transform="translate(32, 310)">
+    <rect x="0" y="0" width="322" height="168" rx="9" fill="#1C1B1A" stroke="#D0A215" stroke-width="1.3" />
+    <rect x="12" y="12" width="28" height="20" rx="4" fill="#211D14" stroke="#D0A215" stroke-width="1" />
+    <text x="26" y="26" text-anchor="middle" class="mono stage-num" fill="#D0A215">04</text>
+    <text x="48" y="27" class="sans stage-title">Async Non-Blocking Logger</text>
+
+    <line x1="12" y1="42" x2="310" y2="42" stroke="#282726" stroke-width="1" />
+
+    <text x="12" y="64" class="mono code" fill="#D0A215">sync_channel(1024)</text>
+    <text x="150" y="64" class="sans sub">bounded queue</text>
+
+    <text x="12" y="86" class="mono code" fill="#CECDC3">64 KiB BufWriter</text>
+    <text x="150" y="86" class="sans sub">dedicated writer thread</text>
+
+    <text x="12" y="108" class="mono code" fill="#3AA99F">128 MiB budget</text>
+    <text x="150" y="108" class="sans sub">latched prefix cap</text>
+
+    <text x="12" y="130" class="mono code" fill="#879A39">flush_barrier()</text>
+    <text x="150" y="130" class="sans sub">0 dropped on SIGTERM</text>
+
+    <text x="12" y="154" class="sans sub">Optional --lossless full-fidelity API harness tap</text>
+  </g>
+
+  <!-- Split Arrows 04 -> 05 (Dual Sink) -->
+  <path d="M354,368 L392,368" fill="none" stroke="#3AA99F" stroke-width="2" marker-end="url(#arr-teal)" />
+  <path d="M354,432 L392,432" fill="none" stroke="#68A8E0" stroke-width="2" marker-end="url(#arr-blue)" />
+
+  <!-- Stage 05: Dual Sink -->
+  <g transform="translate(398, 310)">
+    <rect x="0" y="0" width="328" height="168" rx="9" fill="#1C1B1A" stroke="#3AA99F" stroke-width="1.3" />
+    <rect x="12" y="12" width="28" height="20" rx="4" fill="#142120" stroke="#3AA99F" stroke-width="1" />
+    <text x="26" y="26" text-anchor="middle" class="mono stage-num" fill="#3AA99F">05</text>
+    <text x="48" y="27" class="sans stage-title">Dual Sink</text>
+
+    <!-- Sink A: 0600 JSONL -->
+    <rect x="12" y="44" width="304" height="54" rx="6" fill="#282726" stroke="#3AA99F" stroke-width="1" />
+    <text x="24" y="64" class="mono code" fill="#3AA99F">0600 WireEvent JSONL</text>
+    <text x="24" y="84" class="sans sub">Owner-only atomic writes · symlink-refusing</text>
+
+    <!-- Sink B: 16 MiB FeedHub -->
+    <rect x="12" y="106" width="304" height="52" rx="6" fill="#282726" stroke="#68A8E0" stroke-width="1" />
+    <text x="24" y="126" class="mono code" fill="#68A8E0">16 MiB Byte-Capped FeedHub</text>
+    <text x="24" y="146" class="sans sub">0 B retained with 0 subscribers · live fan-out</text>
+  </g>
+
+  <!-- Dual Arrows 05 -> 06 -->
+  <path d="M726,368 L764,368" fill="none" stroke="#3AA99F" stroke-width="2" marker-end="url(#arr-teal)" />
+  <path d="M726,432 L764,432" fill="none" stroke="#A08BD6" stroke-width="2" marker-end="url(#arr-purple)" />
+
+  <!-- Stage 06: Consumers -->
+  <g transform="translate(770, 310)">
+    <rect x="0" y="0" width="398" height="168" rx="9" fill="#1C1B1A" stroke="#A08BD6" stroke-width="1.3" />
+    <rect x="12" y="12" width="28" height="20" rx="4" fill="#201B29" stroke="#A08BD6" stroke-width="1" />
+    <text x="26" y="26" text-anchor="middle" class="mono stage-num" fill="#A08BD6">06</text>
+    <text x="48" y="27" class="sans stage-title">Consumers</text>
+
+    <!-- 2x2 Consumer Cards -->
+    <rect x="12" y="44" width="182" height="54" rx="6" fill="#282726" stroke="#403E3C" stroke-width="1" />
+    <text x="22" y="64" class="sans item" font-weight="700">Web Workbench</text>
+    <text x="22" y="83" class="sans sub">7 screens · live SSE / WS</text>
+
+    <rect x="204" y="44" width="182" height="54" rx="6" fill="#282726" stroke="#403E3C" stroke-width="1" />
+    <text x="214" y="64" class="mono code" fill="#68A8E0">tail --filter</text>
+    <text x="214" y="83" class="sans sub">FilterExpr · live &amp; TUI</text>
+
+    <rect x="12" y="106" width="182" height="52" rx="6" fill="#282726" stroke="#403E3C" stroke-width="1" />
+    <text x="22" y="126" class="mono code" fill="#879A39">export</text>
+    <text x="22" y="145" class="sans sub">HAR · cURL · OpenAPI 3.1</text>
+
+    <rect x="204" y="106" width="182" height="52" rx="6" fill="#282726" stroke="#403E3C" stroke-width="1" />
+    <text x="214" y="126" class="mono code" fill="#E6833E">sanitize</text>
+    <text x="214" y="145" class="sans sub">redaction + SHA-256 receipt</text>
+  </g>
+
+  <!-- Footer -->
+  <text x="32" y="499" class="mono footer">Shared WireEvent contract across exec, intercept, proxy, and stdio · zero system trust-store edits</text>
+  <text x="1168" y="499" text-anchor="end" class="mono footer">7,344 / 7,344 exchanges persisted across 12 SIGTERM stops</text>
+</svg>

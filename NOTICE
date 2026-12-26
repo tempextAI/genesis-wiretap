@@ -1,0 +1,20 @@
+Genesis Wiretap
+Copyright (c) 2025-2026 Tempext Corporation <no-reply@tempext.com>.
+
+Genesis Wiretap is original first-party software of Tempext Corporation.
+See LICENSE in the repository root for the governing license terms.
+
+Verbatim third-party license and copyright notices are preserved under
+third-party-notices/ (see third-party-notices/README.md).
+
+1. Flexoki color palette (MIT License)
+   Upstream source: https://github.com/kepano/flexoki
+   Upstream version: Flexoki 2.0
+   Original holder: Steph Ango
+   Verbatim license: third-party-notices/flexoki-MIT.txt
+   Usage: Selected palette values with contrast adjustments for light and
+   dark WCAG 2.1 AA tokens in crates/genesis-wiretap/assets/console.html.
+
+2. Third-party Rust crate dependencies
+   External crate dependencies declared in Cargo.toml remain subject to
+   their respective open-source licenses and copyright notices.

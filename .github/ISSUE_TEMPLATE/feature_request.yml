@@ -1,0 +1,34 @@
+name: Feature request
+description: Propose a focused capability or protocol improvement for genesis-wiretap.
+labels:
+  - enhancement
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem statement
+      description: Describe the concrete workflow or inspection gap this request solves.
+    validations:
+      required: true
+  - type: input
+    id: protocol_mode
+    attributes:
+      label: Protocol or mode affected
+      description: Name the protocol, capture format, or subcommand involved.
+      placeholder: HTTP/2, WebSocket, GraphQL, gRPC/Protobuf, MCP, rules, export, console
+    validations:
+      required: true
+  - type: textarea
+    id: proposed
+    attributes:
+      label: Proposed behavior
+      description: Describe exact CLI flags, schema fields, error behavior, and memory or I/O limits.
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: Verification plan
+      description: Describe how to verify this behavior offline with deterministic tests and boundary inputs.
+    validations:
+      required: true

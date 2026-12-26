@@ -1,0 +1,13 @@
+id = "acp"
+name = "Agent Client Protocol"
+version = "0.1.0"
+owner_repo = "github.com/agentclientprotocol/agent-client-protocol"
+protocols = ["agent-client-protocol"]
+profile = "acp"
+transports = ["stdio"]
+
+blind_spots = [
+  "An MCP server entry describes configuration, not the traffic between the agent and that server.",
+  "Permission answers and tool updates report decisions and progress, not filesystem changes or process output.",
+  "Console rules inspect agent replies, not client replies or notifications. Long bodies may be incomplete.",
+]

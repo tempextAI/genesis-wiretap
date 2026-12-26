@@ -1,0 +1,269 @@
+{
+  "report": {
+    "output": "<DIR>/derived.jsonl",
+    "receipt_path": "<DIR>/derived.jsonl.receipt.json",
+    "receipt": {
+      "schema": "ai.tempext.wiretap.sanitize-receipt/v1",
+      "receipt_id": "eed31eb6f5b4e435be67910bf82b2f38b972e1e4f4c20442f8073b395d905641",
+      "sanitizer_version": "1.0.0",
+      "capture_format": "wire_event_v1",
+      "placeholder_scheme": "ai.tempext.wiretap.redaction-placeholder/v1",
+      "policy": {
+        "schema": "ai.tempext.wiretap.sanitize-policy/v1",
+        "id": "golden",
+        "revision": "1"
+      },
+      "source": {
+        "bytes": 856,
+        "blake3": "dfddc1db89412f2a0c4cdf467a05114308c6454374f126a65d2b44a8b475113b",
+        "sha256": "2640737c04d0876801cf60c016d4c346f659cb879eaa87627e6f437c237ca6ad",
+        "reverified_unchanged": true
+      },
+      "output": {
+        "bytes": 1273,
+        "blake3": "ef326e1b522927efa582008f6fe3ca0fe57149be6fb22503495d600b9dd4a057",
+        "sha256": "69f80c9f437ba940854af2c57e2b1e1a15a6b90a4bb0f94dc6fe8ce6c4e8b065"
+      },
+      "events": {
+        "read": 4,
+        "written": 4,
+        "truncated_bodies": 0,
+        "failed_exchanges": 0
+      },
+      "redactions": {
+        "total": 12,
+        "by_rule": [
+          {
+            "id": "builtin.header.api-key",
+            "kind": "credential_header",
+            "count": 0
+          },
+          {
+            "id": "builtin.header.authorization",
+            "kind": "credential_header",
+            "count": 1
+          },
+          {
+            "id": "builtin.header.cookie",
+            "kind": "cookie",
+            "count": 2
+          },
+          {
+            "id": "builtin.header.credential-shaped",
+            "kind": "credential_header",
+            "count": 0
+          },
+          {
+            "id": "builtin.header.proxy-authorization",
+            "kind": "credential_header",
+            "count": 0
+          },
+          {
+            "id": "builtin.header.set-cookie",
+            "kind": "cookie",
+            "count": 1
+          },
+          {
+            "id": "builtin.header.x-access-token",
+            "kind": "credential_header",
+            "count": 0
+          },
+          {
+            "id": "builtin.header.x-amz-security-token",
+            "kind": "credential_header",
+            "count": 0
+          },
+          {
+            "id": "builtin.header.x-api-key",
+            "kind": "credential_header",
+            "count": 0
+          },
+          {
+            "id": "builtin.header.x-auth-token",
+            "kind": "credential_header",
+            "count": 0
+          },
+          {
+            "id": "builtin.header.x-goog-api-key",
+            "kind": "credential_header",
+            "count": 0
+          },
+          {
+            "id": "builtin.query.access_token",
+            "kind": "query_parameter",
+            "count": 1
+          },
+          {
+            "id": "builtin.query.api_key",
+            "kind": "query_parameter",
+            "count": 0
+          },
+          {
+            "id": "builtin.query.apikey",
+            "kind": "query_parameter",
+            "count": 0
+          },
+          {
+            "id": "builtin.query.auth",
+            "kind": "query_parameter",
+            "count": 0
+          },
+          {
+            "id": "builtin.query.auth_token",
+            "kind": "query_parameter",
+            "count": 0
+          },
+          {
+            "id": "builtin.query.client_secret",
+            "kind": "query_parameter",
+            "count": 0
+          },
+          {
+            "id": "builtin.query.code",
+            "kind": "query_parameter",
+            "count": 0
+          },
+          {
+            "id": "builtin.query.credential",
+            "kind": "query_parameter",
+            "count": 0
+          },
+          {
+            "id": "builtin.query.id_token",
+            "kind": "query_parameter",
+            "count": 0
+          },
+          {
+            "id": "builtin.query.key",
+            "kind": "query_parameter",
+            "count": 0
+          },
+          {
+            "id": "builtin.query.password",
+            "kind": "query_parameter",
+            "count": 0
+          },
+          {
+            "id": "builtin.query.refresh_token",
+            "kind": "query_parameter",
+            "count": 1
+          },
+          {
+            "id": "builtin.query.saml_response",
+            "kind": "query_parameter",
+            "count": 0
+          },
+          {
+            "id": "builtin.query.samlresponse",
+            "kind": "query_parameter",
+            "count": 0
+          },
+          {
+            "id": "builtin.query.secret",
+            "kind": "query_parameter",
+            "count": 0
+          },
+          {
+            "id": "builtin.query.secret-shaped",
+            "kind": "query_parameter",
+            "count": 0
+          },
+          {
+            "id": "builtin.query.session_token",
+            "kind": "query_parameter",
+            "count": 0
+          },
+          {
+            "id": "builtin.query.sig",
+            "kind": "query_parameter",
+            "count": 0
+          },
+          {
+            "id": "builtin.query.signature",
+            "kind": "query_parameter",
+            "count": 0
+          },
+          {
+            "id": "builtin.query.token",
+            "kind": "query_parameter",
+            "count": 0
+          },
+          {
+            "id": "builtin.query.x-amz-signature",
+            "kind": "query_parameter",
+            "count": 0
+          },
+          {
+            "id": "policy.json.client-secret",
+            "kind": "json_field",
+            "count": 1
+          },
+          {
+            "id": "policy.literal.literal",
+            "kind": "literal",
+            "count": 4
+          },
+          {
+            "id": "policy.query.custom",
+            "kind": "query_parameter",
+            "count": 1
+          }
+        ]
+      },
+      "assurance": {
+        "scope": "recognized_and_configured_secret_classes",
+        "signature": "none"
+      }
+    }
+  },
+  "derived": [
+    {
+      "ev": "request",
+      "seq": 0,
+      "t": 0,
+      "id": 7,
+      "method": "POST",
+      "path": "/v1/run?access_token=__WIRETAP_REDACTED_V1_builtin.query.access_token__&custom=__WIRETAP_REDACTED_V1_policy.query.custom__&keep=yes",
+      "headers": {
+        "Authorization": "__WIRETAP_REDACTED_V1_builtin.header.authorization__",
+        "Cookie": "session=__WIRETAP_REDACTED_V1_builtin.header.cookie__; theme=__WIRETAP_REDACTED_V1_builtin.header.cookie__",
+        "Content-Length": "148",
+        "Content-Type": "application/json",
+        "Location": "https://example.test/next?refresh_token=__WIRETAP_REDACTED_V1_builtin.query.refresh_token__",
+        "X-Trace": "__WIRETAP_REDACTED_V1_policy.literal.literal__",
+        "X-Author": "Ada"
+      },
+      "body": "{\"client_secret\":\"__WIRETAP_REDACTED_V1_policy.json.client-secret__\",\"nested\":{\"note\":\"__WIRETAP_REDACTED_V1_policy.literal.literal__\"},\"keep\":true}",
+      "side": "upstream"
+    },
+    {
+      "ev": "response",
+      "seq": 1,
+      "t": 3,
+      "id": 7,
+      "side": "upstream",
+      "status": 200,
+      "headers": {
+        "set-cookie": "session=__WIRETAP_REDACTED_V1_builtin.header.set-cookie__; Path=/",
+        "content-type": "text/plain"
+      },
+      "body": "plain __WIRETAP_REDACTED_V1_policy.literal.literal__ text",
+      "ms": 2.5,
+      "streamed": false
+    },
+    {
+      "ev": "note",
+      "seq": 2,
+      "t": 4,
+      "text": "note with __WIRETAP_REDACTED_V1_policy.literal.literal__"
+    },
+    {
+      "ev": "verdict",
+      "seq": 3,
+      "t": 5,
+      "id": 7,
+      "outcome": "identical",
+      "reasons": []
+    }
+  ]
+}

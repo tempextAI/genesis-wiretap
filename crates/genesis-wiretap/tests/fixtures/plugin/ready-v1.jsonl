@@ -1,0 +1,1 @@
+{"type":"ready","schema":"ai.tempext.genesis-wiretap.plugin/v1","plugin":{"id":"ai.tempext.example","name":"Example adapter","version":"1.0.0","protocols":[{"id":"example","name":"Example","source_schemas":["example.events/v1"]}],"capabilities":{"streaming":true,"flush":true,"facets":["conversation"]}}}

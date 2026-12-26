@@ -1,0 +1,8 @@
+{"ev":"note","seq":0,"t":0,"text":"[profile] selected mcp protocol=model-context-protocol framing=json-rpc-2.0-jsonl"}
+{"ev":"request","seq":1,"t":100,"id":1,"method":"POST","path":"/api/message","headers":{"content-type":"application/json"},"body":"{\"text\":\"hello\"}","side":"client"}
+{"ev":"response","seq":2,"t":140,"id":1,"side":"upstream","status":200,"headers":{"content-type":"application/json"},"body":"{\"ok\":true}","ms":40.0,"streamed":false}
+{"ev":"request","seq":3,"t":200,"id":2,"method":"GET","path":"/api/missing","headers":{},"body":null,"side":"client"}
+{"ev":"response","seq":4,"t":210,"id":2,"side":"upstream","status":404,"headers":{"content-type":"application/json"},"body":"{\"error\":\"not found\"}","ms":10.0,"streamed":false}
+{"ev":"request","seq":5,"t":300,"id":3,"method":"POST","path":"/api/crash","headers":{},"body":null,"side":"client"}
+{"ev":"response","seq":6,"t":360,"id":3,"side":"upstream","status":500,"headers":{"content-type":"application/json"},"body":"{\"error\":\"boom\"}","ms":60.0,"streamed":false}
+{"ev":"note","seq":7,"t":400,"text":"[server] oversized stdio frame streamed through verbatim (6291467 bytes); gap noted"}

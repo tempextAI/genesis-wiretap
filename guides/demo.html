@@ -1,0 +1,1200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<script>
+try {
+  const saved = localStorage.getItem("wiretap-demo-scheme");
+  if (saved === "light" || saved === "dark") {
+    document.querySelector('meta[name="color-scheme"]').content = saved;
+  }
+} catch (_err) {
+  document.querySelector('meta[name="color-scheme"]').content = "light dark";
+}
+</script>
+<title>Genesis Wiretap — Interactive Architecture &amp; Mode Walkthrough</title>
+<style>
+:root {
+  color-scheme: light dark;
+
+  /* Flexoki Light / Dark palette (WCAG 2.1 AA >= 4.9:1 on all text pairings) */
+  --bg: light-dark(#FFFCF0, #100F0F);
+  --panel: light-dark(#F2F0E5, #1C1B1A);
+  --surface: light-dark(#E6E4D9, #282726);
+  --line: light-dark(#CECDC3, #403E3C);
+  --line-strong: light-dark(#9F9D96, #575653);
+  --text: light-dark(#100F0F, #CECDC3);
+  --muted: light-dark(#4A4844, #9B9993);
+
+  --blue: light-dark(#1B5E98, #68A8E0);
+  --blue-bg: light-dark(#E4EFF8, #151E28);
+  --teal: light-dark(#18665F, #3AA99F);
+  --teal-bg: light-dark(#E1F1EF, #142120);
+  --green: light-dark(#4E5F15, #879A39);
+  --green-bg: light-dark(#EDF2DC, #1C2014);
+  --amber: light-dark(#7B5B00, #D0A215);
+  --amber-bg: light-dark(#F7EED4, #211D14);
+  --orange: light-dark(#9E4612, #E6833E);
+  --orange-bg: light-dark(#F8EAE1, #261C14);
+  --purple: light-dark(#593E96, #A08BD6);
+  --purple-bg: light-dark(#EFEAF8, #201B29);
+
+  --stage-bg: light-dark(#181716, #0B0A0A);
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+}
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  min-height: 100dvh;
+  -webkit-font-smoothing: antialiased;
+}
+
+:where(button, a, [tabindex]):focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+.skip-link:focus-visible {
+  position: fixed;
+  top: 10px;
+  left: 10px;
+  z-index: 100;
+  background: var(--blue);
+  color: var(--bg);
+  padding: 8px 14px;
+  border-radius: 6px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+/* ==================== TOP BAR ==================== */
+.topbar {
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  padding: 10px 18px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.brand-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: var(--teal-bg);
+  border: 1px solid var(--teal);
+  color: var(--teal);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  flex: none;
+}
+
+.brand h1 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.brand-sub {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--muted);
+  border-left: 1px solid var(--line);
+  padding-left: 10px;
+  white-space: nowrap;
+}
+
+.chapter-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.chapter-btn {
+  appearance: none;
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 5px 11px;
+  min-height: 30px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.chapter-btn:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.chapter-btn[aria-current="true"] {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--line-strong);
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex: none;
+}
+
+.dot-arch { background: var(--teal); }
+.dot-web  { background: var(--blue); }
+.dot-tui  { background: var(--amber); }
+.dot-cli  { background: var(--orange); }
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.btn {
+  appearance: none;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 11px;
+  min-height: 32px;
+  min-width: 32px;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.btn:hover {
+  border-color: var(--line-strong);
+}
+
+.btn[aria-pressed="true"] {
+  background: var(--teal-bg);
+  border-color: var(--teal);
+  color: var(--teal);
+}
+
+.btn-mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+/* Theme button branches cleanly with color-scheme without relying on JS classes */
+.theme-label-dark { display: none; }
+.theme-label-light { display: inline; }
+
+@media (prefers-color-scheme: light) {
+  :root:not(:has(> head > meta[name="color-scheme"][content="dark"])) .theme-label-dark { display: inline; }
+  :root:not(:has(> head > meta[name="color-scheme"][content="dark"])) .theme-label-light { display: none; }
+}
+:root:has(> head > meta[name="color-scheme"][content="light"]) .theme-label-dark { display: inline; }
+:root:has(> head > meta[name="color-scheme"][content="light"]) .theme-label-light { display: none; }
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-label-dark { display: none; }
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-label-light { display: inline; }
+
+/* ==================== MAIN STAGE ==================== */
+.main {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  gap: 12px;
+  padding: 14px 18px 10px;
+  min-height: 0;
+  max-width: 1480px;
+  width: 100%;
+  margin-inline: auto;
+}
+
+.stage-figure {
+  margin: 0;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  gap: 12px;
+  min-height: 0;
+}
+
+.viewport-frame {
+  position: relative;
+  background: var(--stage-bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  min-height: 320px;
+  max-height: calc(100dvh - 305px);
+  padding: 10px;
+}
+
+.progress-track {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: transparent;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.progress-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--teal);
+  transform-origin: left center;
+}
+
+.stage-img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 6px;
+  transition: opacity 140ms ease;
+}
+
+.stage-img.is-fading {
+  opacity: 0.2;
+}
+
+.stage-arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 40px;
+  height: 48px;
+  border-radius: 8px;
+  border: 1px solid #403E3C;
+  background: rgba(28, 27, 26, 0.86);
+  color: #CECDC3;
+  font-size: 18px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  z-index: 2;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.stage-arrow:hover {
+  background: rgba(40, 39, 38, 0.96);
+  border-color: #9B9993;
+}
+
+.stage-arrow-prev { left: 12px; }
+.stage-arrow-next { right: 12px; }
+
+/* ==================== CAPTION & CLI DECK ==================== */
+.deck {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 12px 18px;
+  align-items: center;
+}
+
+.deck-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.badge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 5px;
+  border: 1px solid currentColor;
+  letter-spacing: 0.04em;
+}
+
+.badge-arch { color: var(--teal);   background: var(--teal-bg); }
+.badge-web  { color: var(--blue);   background: var(--blue-bg); }
+.badge-tui  { color: var(--amber);  background: var(--amber-bg); }
+.badge-cli  { color: var(--orange); background: var(--orange-bg); }
+
+.counter {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.slide-title {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.slide-caption {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.cmd-box {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px 11px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+}
+
+.cmd-label {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  margin-bottom: 3px;
+  text-transform: uppercase;
+}
+
+.cmd-code {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text);
+  overflow-x: auto;
+  white-space: nowrap;
+  padding-bottom: 2px;
+}
+
+.copy-btn {
+  min-width: 64px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+/* ==================== THUMBNAIL / PILL RAIL ==================== */
+.rail-wrap {
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  padding: 10px 18px 12px;
+}
+
+.rail {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scroll-snap-type: x proximity;
+  max-width: 1480px;
+  margin-inline: auto;
+}
+
+.thumb {
+  appearance: none;
+  flex: 0 0 132px;
+  scroll-snap-align: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 5px;
+  cursor: pointer;
+  text-align: left;
+  color: var(--text);
+  display: grid;
+  grid-template-rows: 58px auto;
+  gap: 5px;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.thumb:hover {
+  border-color: var(--line-strong);
+}
+
+.thumb[aria-current="true"] {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 1px var(--blue);
+  background: var(--blue-bg);
+}
+
+.thumb-preview {
+  width: 100%;
+  height: 58px;
+  background: var(--stage-bg);
+  border-radius: 4px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+
+.thumb-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.thumb-preview img.is-portrait,
+.thumb-preview img.is-diagram {
+  object-fit: contain;
+}
+
+.thumb-label {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.25;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.thumb-num {
+  color: var(--muted);
+  flex: none;
+}
+
+.rail-footer {
+  max-width: 1480px;
+  margin: 6px auto 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+kbd {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text);
+}
+
+/* ==================== RESPONSIVE & REDUCED MOTION ==================== */
+@media (max-width: 960px) {
+  .deck {
+    grid-template-columns: 1fr;
+  }
+  .brand-sub {
+    display: none;
+  }
+  .viewport-frame {
+    max-height: 52dvh;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage-img,
+  .btn,
+  .chapter-btn,
+  .thumb,
+  .stage-arrow {
+    transition: none;
+  }
+}
+
+:fullscreen .viewport-frame {
+  max-height: calc(100dvh - 260px);
+}
+</style>
+</head>
+<body>
+  <a href="#slide-stage" class="skip-link visually-hidden">Skip to slideshow stage</a>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">GW</span>
+      <h1>Genesis Wiretap</h1>
+      <span class="brand-sub">Offline Walkthrough · 3 Diagrams + 14 Captures</span>
+    </div>
+
+    <nav class="chapter-nav" aria-label="Chapters">
+      <button type="button" class="chapter-btn" data-chapter="arch" data-start="0">
+        <span class="dot dot-arch" aria-hidden="true"></span>Architecture (3)
+      </button>
+      <button type="button" class="chapter-btn" data-chapter="web" data-start="3">
+        <span class="dot dot-web" aria-hidden="true"></span>Web Workbench (9)
+      </button>
+      <button type="button" class="chapter-btn" data-chapter="tui" data-start="12">
+        <span class="dot dot-tui" aria-hidden="true"></span>Terminal UI (4)
+      </button>
+      <button type="button" class="chapter-btn" data-chapter="cli" data-start="16">
+        <span class="dot dot-cli" aria-hidden="true"></span>CLI (1)
+      </button>
+    </nav>
+
+    <div class="controls">
+      <button type="button" class="btn btn-mono" id="btn-prev" aria-label="Previous slide">&larr; Prev</button>
+      <button type="button" class="btn btn-mono" id="btn-next" aria-label="Next slide">Next &rarr;</button>
+      <button type="button" class="btn" id="btn-play" aria-pressed="false">Autoplay</button>
+      <button type="button" class="btn" id="btn-fs" aria-pressed="false">Fullscreen</button>
+      <button type="button" class="btn" id="btn-theme">
+        <span class="theme-label-light">Light theme</span>
+        <span class="theme-label-dark">Dark theme</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="main" id="slide-stage" tabindex="-1">
+    <figure class="stage-figure">
+      <div class="viewport-frame">
+        <div class="progress-track" aria-hidden="true">
+          <div class="progress-fill" id="progress-fill"></div>
+        </div>
+        <button type="button" class="stage-arrow stage-arrow-prev" id="stage-prev" aria-label="Previous slide">&lsaquo;</button>
+        <img id="stage-img" class="stage-img" src="../assets/diagrams/architecture-layers.svg" alt="Genesis Wiretap four-layer strict downward module architecture diagram">
+        <button type="button" class="stage-arrow stage-arrow-next" id="stage-next" aria-label="Next slide">&rsaquo;</button>
+      </div>
+
+      <figcaption class="deck">
+        <div>
+          <div class="deck-meta">
+            <span id="slide-badge" class="badge badge-arch">ARCHITECTURE</span>
+            <span id="slide-counter" class="counter">01 / 17</span>
+            <span id="slide-asset" class="counter">assets/diagrams/architecture-layers.svg</span>
+          </div>
+          <h2 id="slide-title" class="slide-title">Four-Layer Strict Downward Architecture</h2>
+          <p id="slide-caption" class="slide-caption">Four strict downward module layers separate interfaces, analysis, capture, and record I/O under a 128 MiB memory budget and atomic 0600 capture files.</p>
+        </div>
+
+        <div class="cmd-box">
+          <div>
+            <div class="cmd-label">Exact CLI Command</div>
+            <code id="slide-cmd" class="cmd-code">genesis-wiretap doctor --json</code>
+          </div>
+          <button type="button" class="btn copy-btn" id="btn-copy">Copy</button>
+        </div>
+      </figcaption>
+    </figure>
+  </main>
+
+  <footer class="rail-wrap">
+    <nav class="rail" id="thumb-rail" aria-label="Slides"></nav>
+    <div class="rail-footer">
+      <span>
+        Keys: <kbd>&larr;</kbd> <kbd>&rarr;</kbd> <kbd>Space</kbd> step &middot;
+        <kbd>Home</kbd> <kbd>End</kbd> bounds &middot;
+        <kbd>1</kbd>&ndash;<kbd>9</kbd> jump &middot;
+        <kbd>P</kbd> autoplay &middot;
+        <kbd>F</kbd> fullscreen
+      </span>
+      <span>100% offline &middot; Zero CDN or remote fonts &middot; Flexoki WCAG 2.1 AA</span>
+    </div>
+  </footer>
+
+  <div id="live-status" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+
+<script>
+(() => {
+  const SLIDES = [
+    {
+      chapter: "arch",
+      badge: "ARCHITECTURE",
+      short: "4-Layer Map",
+      title: "Four-Layer Strict Downward Architecture",
+      caption: "Modules import only from their own layer or a lower layer: Interfaces (D), Analysis (C), Capture (B), and Record (A). Ships with 128 MiB global capture budget, 0600 atomic writes, 201 locked crates, and zero unwrap or unsafe code.",
+      src: "../assets/diagrams/architecture-layers.svg",
+      asset: "assets/diagrams/architecture-layers.svg",
+      alt: "Four-layer strict downward architecture diagram for Genesis Wiretap from Layer D Interfaces down to Layer A Record",
+      cmd: "genesis-wiretap doctor --json",
+      kind: "diagram"
+    },
+    {
+      chapter: "arch",
+      badge: "ARCHITECTURE",
+      short: "Capture Flow",
+      title: "End-to-End Capture Pipeline (exec · intercept · proxy)",
+      caption: "Client traffic flows through an ephemeral 0700 SessionCa with ALPN (h2, http/1.1, WS) and the declarative --rules engine, while a non-blocking sync_channel(1024) writer feeds 0600 JSONL logs and the 16 MiB byte-capped FeedHub.",
+      src: "../assets/diagrams/capture-pipeline.svg",
+      asset: "assets/diagrams/capture-pipeline.svg",
+      alt: "End-to-end capture pipeline diagram showing client environment injection, SessionCa, declarative rules, async logger, dual sink, and consumers",
+      cmd: "genesis-wiretap exec --log session.jsonl -- curl -s https://api.example.com/v1/models",
+      kind: "diagram"
+    },
+    {
+      chapter: "arch",
+      badge: "ARCHITECTURE",
+      short: "MCP Security",
+      title: "Active MCP (2025-11-25 / 2026-07-28) & Security Boundary",
+      caption: "Mutating endpoints verify exact host:port origin on loopback or TLS plus single-use X-Genesis-Lease off loopback before reading request bodies. Active MCP and OAuth fetches pin validated SocketAddr values and block loopback, private, CGNAT, link-local, metadata IPs, and redirects.",
+      src: "../assets/diagrams/mcp-security-boundary.svg",
+      asset: "assets/diagrams/mcp-security-boundary.svg",
+      alt: "Security boundary diagram for active MCP and OAuth diagnostics showing pre-body auth gate and pinned SocketAddr SSRF guard",
+      cmd: "genesis-wiretap mcp-call --url http://127.0.0.1:4096/mcp --action oauth --pretty",
+      kind: "diagram"
+    },
+    {
+      chapter: "web",
+      badge: "WEB WORKBENCH",
+      short: "Traffic Dark",
+      title: "Web Workbench — Traffic Inspector (Dark)",
+      caption: "Screen 2 inspects HTTP/2, GraphQL, gRPC/Protobuf, WebSocket, and stdio MCP records in one unified timeline with live FilterExpr search, replay, POSIX cURL copy, and HAR/JSON export.",
+      src: "../assets/screenshots/web-traffic-dark.png",
+      asset: "assets/screenshots/web-traffic-dark.png",
+      alt: "Web Workbench Traffic screen in dark mode showing HTTP/2 GraphQL request, response JSON, and mixed protocol event stream",
+      cmd: "genesis-wiretap proxy --upstream http://127.0.0.1:8080 --listen 4097 --log capture.jsonl",
+      kind: "landscape"
+    },
+    {
+      chapter: "web",
+      badge: "WEB WORKBENCH",
+      short: "Traffic Light",
+      title: "Web Workbench — Adaptive Flexoki Light Palette",
+      caption: "Light mode matches WCAG 2.1 AA contrast (>= 4.5:1) across badges, JSON payloads, and GraphQL operation headers with root fields and variable types decoded without exposing secret values.",
+      src: "../assets/screenshots/web-traffic-light.png",
+      asset: "assets/screenshots/web-traffic-light.png",
+      alt: "Web Workbench Traffic screen in Flexoki light mode showing GraphQL operation summary and structured JSON bodies",
+      cmd: "genesis-wiretap console --log capture.jsonl --listen 4097 --open",
+      kind: "landscape"
+    },
+    {
+      chapter: "web",
+      badge: "WEB WORKBENCH",
+      short: "WebSockets",
+      title: "Web Workbench — WebSocket Frame Timeline & Replay",
+      caption: "Captures HTTP 101 upgrades and every bidirectional text, binary, ping, pong, and close frame with direction, masking flag, byte length, payload preview, and client-frame replay.",
+      src: "../assets/screenshots/web-websocket-dark.png",
+      asset: "assets/screenshots/web-websocket-dark.png",
+      alt: "Web Workbench showing captured WebSocket 101 upgrade, four ordered text, binary, and close frames, and Replay Client Frames control",
+      cmd: "genesis-wiretap intercept --listen 8888 --ca-dir ./session-ca --log ws.jsonl",
+      kind: "landscape"
+    },
+    {
+      chapter: "web",
+      badge: "WEB WORKBENCH",
+      short: "MCP Dark",
+      title: "Web Workbench — Active MCP 2026 Screen (Dark)",
+      caption: "Screen 7 connects to live Streamable HTTP MCP servers, displays negotiated protocol version and active session ID, lists 16 tools with JSON input schemas, invokes calls, and keeps bearer tokens strictly in memory.",
+      src: "../assets/screenshots/web-mcp-dark.png",
+      asset: "assets/screenshots/web-mcp-dark.png",
+      alt: "Web Workbench MCP screen in dark mode showing active 2025-11-25 session, 16 discovered tools, input schemas, and OAuth diagnostics button",
+      cmd: "genesis-wiretap mcp-call --url http://127.0.0.1:63659/mcp --action inspect --pretty",
+      kind: "landscape"
+    },
+    {
+      chapter: "web",
+      badge: "WEB WORKBENCH",
+      short: "MCP Light",
+      title: "Web Workbench — Active MCP 2026 Screen (Light)",
+      caption: "Same live MCP workbench rendered in Flexoki light mode with protocol version picker, in-memory-only bearer field, tool schema accordions, and one-click RFC 9728 / RFC 8414 OAuth diagnostics.",
+      src: "../assets/screenshots/web-mcp-light.png",
+      asset: "assets/screenshots/web-mcp-light.png",
+      alt: "Web Workbench MCP screen in light mode displaying live server metadata, tool cards, and OAuth diagnostics controls",
+      cmd: "genesis-wiretap mcp-call --url http://127.0.0.1:4096/mcp --action call --tool search_docs --args '{\"query\":\"http2 trailers\"}'",
+      kind: "landscape"
+    },
+    {
+      chapter: "web",
+      badge: "WEB WORKBENCH",
+      short: "Overview",
+      title: "Web Workbench — Overview Dashboard (Screen 1)",
+      caption: "Summarizes total events, exchange throughput, median and p95 latency, HTTP 4xx/5xx error counts, gap signals, and per-source exchange tables for rapid triage.",
+      src: "../assets/screenshots/web-overview-dark.png",
+      asset: "assets/screenshots/web-overview-dark.png",
+      alt: "Web Workbench Overview screen displaying summary KPI cards for events, throughput, latency, errors, and capture sources",
+      cmd: "genesis-wiretap workbench --log capture.jsonl",
+      kind: "landscape"
+    },
+    {
+      chapter: "web",
+      badge: "WEB WORKBENCH",
+      short: "Conversations",
+      title: "Web Workbench — Correlated Conversations (Screen 3)",
+      caption: "Groups request and response events into correlated exchanges showing direction mix, item count, lifecycle state, and total span duration in milliseconds.",
+      src: "../assets/screenshots/web-conversations-dark.png",
+      asset: "assets/screenshots/web-conversations-dark.png",
+      alt: "Web Workbench Conversations screen listing 10 correlated client-server exchanges with direction counts and span durations",
+      cmd: "genesis-wiretap tail --log capture.jsonl --filter \"ms>10\"",
+      kind: "landscape"
+    },
+    {
+      chapter: "web",
+      badge: "WEB WORKBENCH",
+      short: "Failures",
+      title: "Web Workbench — Failures Triage (Screen 5)",
+      caption: "Isolates HTTP 5xx errors and 4xx warnings (such as 502 Bad Gateway and 429 Too Many Requests) with direct open-in-traffic links for root-cause inspection.",
+      src: "../assets/screenshots/web-failures-dark.png",
+      asset: "assets/screenshots/web-failures-dark.png",
+      alt: "Web Workbench Failures screen isolating HTTP 502 error and HTTP 429 warning rows with jump links to Traffic",
+      cmd: "genesis-wiretap tail --log capture.jsonl --filter \"status>=400\"",
+      kind: "landscape"
+    },
+    {
+      chapter: "web",
+      badge: "WEB WORKBENCH",
+      short: "Mobile 390px",
+      title: "Web Workbench — Responsive Mobile Layout (390×844)",
+      caption: "Adapts cleanly to narrow viewports by stacking toolbar controls, live event list, and decoded GraphQL inspection panes without horizontal page overflow.",
+      src: "../assets/screenshots/web-mobile-dark.png",
+      asset: "assets/screenshots/web-mobile-dark.png",
+      alt: "Web Workbench rendered in a 390 by 844 pixel mobile viewport showing stacked Traffic list and GraphQL request details",
+      cmd: "genesis-wiretap proxy --upstream http://127.0.0.1:8080 --listen 4097 --log capture.jsonl",
+      kind: "portrait"
+    },
+    {
+      chapter: "tui",
+      badge: "TERMINAL UI",
+      short: "TUI Events",
+      title: "Terminal UI — Events Inspector (Dark)",
+      caption: "Keyboard-first terminal view (1 Events, 2 Routes, 3 Conversation, / filter, ! errors, : commands) showing HTTP/2, GraphQL HTTP 200 error banners, gRPC status codes, WS frames, and MCP calls.",
+      src: "../assets/screenshots/tui-events-dark.png",
+      asset: "assets/screenshots/tui-events-dark.png",
+      alt: "Terminal UI Events view in dark mode showing HTTP/2 GraphQL error detail, gRPC status, WebSocket frames, and MCP events",
+      cmd: "genesis-wiretap tui --log showcase.jsonl",
+      kind: "landscape"
+    },
+    {
+      chapter: "tui",
+      badge: "TERMINAL UI",
+      short: "TUI Light",
+      title: "Terminal UI — Events Inspector (Light)",
+      caption: "Switch polarity live with Ctrl+T or start explicitly with --theme genesis-light to match light terminal backgrounds while maintaining readable status and protocol accents.",
+      src: "../assets/screenshots/tui-events-light.png",
+      asset: "assets/screenshots/tui-events-light.png",
+      alt: "Terminal UI Events view in light theme displaying the same HTTP/2 GraphQL, gRPC, WebSocket, and MCP capture",
+      cmd: "genesis-wiretap tui --log showcase.jsonl --theme genesis-light",
+      kind: "landscape"
+    },
+    {
+      chapter: "tui",
+      badge: "TERMINAL UI",
+      short: "TUI Routes",
+      title: "Terminal UI — Routes & Observed JSON Schema (View 2)",
+      caption: "Aggregates call counts, HTTP outcomes, error flags, streaming indicators, and inferred top-level JSON request and response field types for every observed endpoint.",
+      src: "../assets/screenshots/tui-routes-dark.png",
+      asset: "assets/screenshots/tui-routes-dark.png",
+      alt: "Terminal UI Routes view listing call counts, status outcomes, paths, and observed top-level JSON field types",
+      cmd: "genesis-wiretap api --log showcase.jsonl",
+      kind: "landscape"
+    },
+    {
+      chapter: "tui",
+      badge: "TERMINAL UI",
+      short: "TUI MCP",
+      title: "Terminal UI — MCP Conversation Drilldown (View 3)",
+      caption: "Inspects JSON-RPC MCP sessions captured via stdio or Streamable HTTP, surfacing requested and negotiated protocol versions alongside structured method calls.",
+      src: "../assets/screenshots/tui-conversation-dark.png",
+      asset: "assets/screenshots/tui-conversation-dark.png",
+      alt: "Terminal UI Conversation view showing MCP initialize call with requested and negotiated 2025-11-25 protocol version",
+      cmd: "genesis-wiretap stdio --profile mcp --log mcp.jsonl -- my-mcp-server",
+      kind: "landscape"
+    },
+    {
+      chapter: "cli",
+      badge: "CLI PIPELINE",
+      short: "CLI Export",
+      title: "CLI Pipeline — FilterExpr, POSIX cURL & OpenAPI 3.1",
+      caption: "Run structured FilterExpr queries (proto:h2, proto:ws, proto:graphql) in scripts and CI, export POSIX-safe --http2 cURL snippets, and infer OpenAPI 3.1 schemas directly from captures.",
+      src: "../assets/screenshots/cli-showcase-dark.png",
+      asset: "assets/screenshots/cli-showcase-dark.png",
+      alt: "Terminal session showing genesis-wiretap tail with proto:h2 and proto:ws filters, cURL export with --http2, and OpenAPI 3.1 JSON output",
+      cmd: "genesis-wiretap export --log capture.jsonl --format openapi --out api.json",
+      kind: "landscape"
+    }
+  ];
+
+  const AUTOPLAY_MS = 4500;
+  let current = 0;
+  let playing = false;
+  let rafId = null;
+  let timerStart = 0;
+
+  const imgEl = document.getElementById("stage-img");
+  const badgeEl = document.getElementById("slide-badge");
+  const counterEl = document.getElementById("slide-counter");
+  const assetEl = document.getElementById("slide-asset");
+  const titleEl = document.getElementById("slide-title");
+  const captionEl = document.getElementById("slide-caption");
+  const cmdEl = document.getElementById("slide-cmd");
+  const railEl = document.getElementById("thumb-rail");
+  const liveEl = document.getElementById("live-status");
+  const progressEl = document.getElementById("progress-fill");
+  const playBtn = document.getElementById("btn-play");
+  const fsBtn = document.getElementById("btn-fs");
+  const copyBtn = document.getElementById("btn-copy");
+  const themeBtn = document.getElementById("btn-theme");
+  const chapterBtns = Array.from(document.querySelectorAll(".chapter-btn"));
+
+  const metaScheme = document.querySelector('meta[name="color-scheme"]');
+  const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+
+  function pad2(n) {
+    return String(n).padStart(2, "0");
+  }
+
+  function announce(msg) {
+    liveEl.textContent = "";
+    window.setTimeout(() => { liveEl.textContent = msg; }, 30);
+  }
+
+  function buildThumbRail() {
+    const frag = document.createDocumentFragment();
+    SLIDES.forEach((s, idx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "thumb";
+      btn.dataset.index = String(idx);
+      btn.setAttribute("aria-label", `Slide ${idx + 1} of ${SLIDES.length}: ${s.title}`);
+
+      const box = document.createElement("span");
+      box.className = "thumb-preview";
+      const thumbImg = document.createElement("img");
+      thumbImg.src = s.src;
+      thumbImg.alt = "";
+      thumbImg.loading = idx < 5 ? "eager" : "lazy";
+      if (s.kind === "portrait") thumbImg.classList.add("is-portrait");
+      if (s.kind === "diagram") thumbImg.classList.add("is-diagram");
+      box.appendChild(thumbImg);
+
+      const label = document.createElement("span");
+      label.className = "thumb-label";
+      const dot = document.createElement("span");
+      dot.className = `dot dot-${s.chapter}`;
+      dot.setAttribute("aria-hidden", "true");
+      const num = document.createElement("span");
+      num.className = "thumb-num";
+      num.textContent = pad2(idx + 1);
+      const txt = document.createElement("span");
+      txt.textContent = s.short;
+      label.append(dot, num, txt);
+
+      btn.append(box, label);
+      btn.addEventListener("click", () => {
+        stopAutoplay();
+        goTo(idx);
+      });
+      frag.appendChild(btn);
+    });
+    railEl.appendChild(frag);
+  }
+
+  function goTo(index, opts = {}) {
+    const total = SLIDES.length;
+    current = ((index % total) + total) % total;
+    const s = SLIDES[current];
+
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!reducedMotion && !opts.instant) {
+      imgEl.classList.add("is-fading");
+      window.setTimeout(() => {
+        imgEl.src = s.src;
+        imgEl.alt = s.alt;
+        imgEl.classList.remove("is-fading");
+      }, 90);
+    } else {
+      imgEl.src = s.src;
+      imgEl.alt = s.alt;
+    }
+
+    badgeEl.textContent = s.badge;
+    badgeEl.className = `badge badge-${s.chapter}`;
+    counterEl.textContent = `${pad2(current + 1)} / ${pad2(total)}`;
+    assetEl.textContent = s.asset;
+    titleEl.textContent = s.title;
+    captionEl.textContent = s.caption;
+    cmdEl.textContent = s.cmd;
+    copyBtn.textContent = "Copy";
+
+    chapterBtns.forEach((b) => {
+      b.setAttribute("aria-current", b.dataset.chapter === s.chapter ? "true" : "false");
+    });
+
+    const thumbs = railEl.querySelectorAll(".thumb");
+    thumbs.forEach((t, i) => {
+      const isCur = i === current;
+      t.setAttribute("aria-current", isCur ? "true" : "false");
+      if (isCur) {
+        t.scrollIntoView({ block: "nearest", inline: "center", behavior: reducedMotion ? "auto" : "smooth" });
+      }
+    });
+
+    try {
+      window.history.replaceState(null, "", `#slide-${current + 1}`);
+    } catch (_err) {
+      window.location.hash = `slide-${current + 1}`;
+    }
+
+    if (!opts.silent) {
+      announce(`Slide ${current + 1} of ${total}: ${s.title}`);
+    }
+  }
+
+  function tickAutoplay(ts) {
+    if (!playing) return;
+    if (!timerStart) timerStart = ts;
+    const elapsed = ts - timerStart;
+    const pct = Math.min(100, (elapsed / AUTOPLAY_MS) * 100);
+    progressEl.style.width = `${pct}%`;
+    if (elapsed >= AUTOPLAY_MS) {
+      timerStart = ts;
+      progressEl.style.width = "0%";
+      goTo(current + 1, { silent: true });
+    }
+    rafId = window.requestAnimationFrame(tickAutoplay);
+  }
+
+  function startAutoplay() {
+    if (playing) return;
+    playing = true;
+    timerStart = 0;
+    playBtn.setAttribute("aria-pressed", "true");
+    playBtn.textContent = "Pause";
+    rafId = window.requestAnimationFrame(tickAutoplay);
+    announce("Autoplay started");
+  }
+
+  function stopAutoplay() {
+    if (!playing) return;
+    playing = false;
+    if (rafId !== null) {
+      window.cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    progressEl.style.width = "0%";
+    playBtn.setAttribute("aria-pressed", "false");
+    playBtn.textContent = "Autoplay";
+  }
+
+  function toggleAutoplay() {
+    if (playing) {
+      stopAutoplay();
+      announce("Autoplay paused");
+    } else {
+      startAutoplay();
+    }
+  }
+
+  function toggleFullscreen() {
+    if (!document.fullscreenElement) {
+      if (document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen().catch(() => {
+          announce("Fullscreen mode unavailable in this browser context");
+        });
+      }
+    } else if (document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {
+        announce("Unable to exit fullscreen mode");
+      });
+    }
+  }
+
+  function getStoredScheme() {
+    try {
+      const v = localStorage.getItem("wiretap-demo-scheme");
+      return (v === "light" || v === "dark") ? v : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function toggleTheme() {
+    const sysScheme = darkQuery.matches ? "dark" : "light";
+    const rendered = getStoredScheme() ?? sysScheme;
+    const target = rendered === "dark" ? "light" : "dark";
+    try {
+      if (target === sysScheme) {
+        localStorage.removeItem("wiretap-demo-scheme");
+        metaScheme.content = "light dark";
+      } else {
+        localStorage.setItem("wiretap-demo-scheme", target);
+        metaScheme.content = target;
+      }
+    } catch (_) {
+      metaScheme.content = target;
+    }
+    announce(`Switched to ${target} theme`);
+  }
+
+  function copyCommand() {
+    const text = cmdEl.textContent || "";
+    if (!text) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => {
+        copyBtn.textContent = "Copied";
+        announce("CLI command copied to clipboard");
+        window.setTimeout(() => { copyBtn.textContent = "Copy"; }, 1600);
+      }).catch(() => {
+        fallbackCopy(text);
+      });
+    } else {
+      fallbackCopy(text);
+    }
+  }
+
+  function fallbackCopy(text) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand("copy");
+      copyBtn.textContent = "Copied";
+      announce("CLI command copied to clipboard");
+      window.setTimeout(() => { copyBtn.textContent = "Copy"; }, 1600);
+    } catch (_) {
+      copyBtn.textContent = "Select";
+    }
+    document.body.removeChild(ta);
+  }
+
+  document.getElementById("btn-prev").addEventListener("click", () => { stopAutoplay(); goTo(current - 1); });
+  document.getElementById("btn-next").addEventListener("click", () => { stopAutoplay(); goTo(current + 1); });
+  document.getElementById("stage-prev").addEventListener("click", () => { stopAutoplay(); goTo(current - 1); });
+  document.getElementById("stage-next").addEventListener("click", () => { stopAutoplay(); goTo(current + 1); });
+  playBtn.addEventListener("click", toggleAutoplay);
+  fsBtn.addEventListener("click", toggleFullscreen);
+  themeBtn.addEventListener("click", toggleTheme);
+  copyBtn.addEventListener("click", copyCommand);
+
+  chapterBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      stopAutoplay();
+      goTo(Number(btn.dataset.start) || 0);
+    });
+  });
+
+  document.addEventListener("fullscreenchange", () => {
+    const isFs = Boolean(document.fullscreenElement);
+    fsBtn.setAttribute("aria-pressed", isFs ? "true" : "false");
+    fsBtn.textContent = isFs ? "Exit FS" : "Fullscreen";
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && playing) {
+      stopAutoplay();
+    }
+  });
+
+  window.addEventListener("storage", (e) => {
+    if (e.key === "wiretap-demo-scheme") {
+      metaScheme.content = (e.newValue === "light" || e.newValue === "dark") ? e.newValue : "light dark";
+    }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : "";
+    const isInteractive = tag === "input" || tag === "textarea" || tag === "select" || tag === "button" || tag === "a";
+
+    if (e.key === "ArrowRight") {
+      e.preventDefault();
+      stopAutoplay();
+      goTo(current + 1);
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      stopAutoplay();
+      goTo(current - 1);
+    } else if (e.key === " " && !isInteractive) {
+      e.preventDefault();
+      stopAutoplay();
+      goTo(current + 1);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      stopAutoplay();
+      goTo(0);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      stopAutoplay();
+      goTo(SLIDES.length - 1);
+    } else if (/^[1-9]$/.test(e.key) && !isInteractive) {
+      e.preventDefault();
+      stopAutoplay();
+      goTo(Number(e.key) - 1);
+    } else if ((e.key === "p" || e.key === "P") && !isInteractive) {
+      e.preventDefault();
+      toggleAutoplay();
+    } else if ((e.key === "f" || e.key === "F") && !isInteractive) {
+      e.preventDefault();
+      toggleFullscreen();
+    }
+  });
+
+  buildThumbRail();
+
+  const match = window.location.hash.match(/^#slide-(\d+)$/);
+  const initialIdx = match ? Math.max(0, Math.min(SLIDES.length - 1, Number(match[1]) - 1)) : 0;
+  goTo(initialIdx, { instant: true, silent: true });
+})();
+</script>
+</body>
+</html>

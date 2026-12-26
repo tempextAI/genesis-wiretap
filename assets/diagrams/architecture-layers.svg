@@ -1,0 +1,251 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 680" width="1200" height="680" role="img" aria-labelledby="arch-title arch-desc">
+  <title id="arch-title">Genesis Wiretap — Four-Layer Strict Downward Architecture</title>
+  <desc id="arch-desc">Four-layer architecture diagram showing strict downward imports from Layer D Interfaces through Layer C Analysis and Layer B Capture to Layer A Record, with bounded memory, atomic 0600 I/O, 201 locked crates, and zero unwrap or unsafe code.</desc>
+
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+      .eyebrow { font-size: 11px; font-weight: 700; letter-spacing: 0.12em; fill: #9B9993; }
+      .h1 { font-size: 20px; font-weight: 700; fill: #CECDC3; letter-spacing: -0.01em; }
+      .pill-text { font-size: 11px; font-weight: 600; }
+      .layer-code { font-size: 11px; font-weight: 700; letter-spacing: 0.12em; }
+      .layer-name { font-size: 17px; font-weight: 700; fill: #CECDC3; }
+      .layer-rule { font-size: 11px; fill: #9B9993; }
+      .card-title { font-size: 13px; font-weight: 700; fill: #CECDC3; }
+      .card-body { font-size: 11.5px; fill: #9B9993; }
+      .card-code { font-size: 11px; font-weight: 600; }
+      .flow-note { font-size: 11px; font-weight: 600; fill: #9B9993; }
+      .footer { font-size: 11px; fill: #9B9993; }
+    </style>
+
+    <pattern id="dot-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="0.8" fill="#282726" />
+    </pattern>
+
+    <marker id="arr-d" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1,1 L9,5 L1,9 z" fill="#A08BD6" />
+    </marker>
+    <marker id="arr-c" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1,1 L9,5 L1,9 z" fill="#E6833E" />
+    </marker>
+    <marker id="arr-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1,1 L9,5 L1,9 z" fill="#68A8E0" />
+    </marker>
+  </defs>
+
+  <!-- Canvas Background & Outer Frame -->
+  <rect x="0" y="0" width="1200" height="680" fill="#100F0F" />
+  <rect x="0" y="0" width="1200" height="680" fill="url(#dot-grid)" opacity="0.6" />
+  <rect x="10" y="10" width="1180" height="660" rx="12" fill="none" stroke="#282726" stroke-width="1.5" />
+
+  <!-- Top Header Band -->
+  <text x="32" y="38" class="mono eyebrow">GENESIS WIRETAP · ARCHITECTURE</text>
+  <text x="32" y="63" class="sans h1">Four-Layer Strict Downward Module Architecture</text>
+
+  <!-- Key Bounds Badges (Top Right) -->
+  <g transform="translate(658, 28)">
+    <rect x="0" y="0" width="126" height="28" rx="6" fill="#211D14" stroke="#D0A215" stroke-width="1" />
+    <text x="63" y="18" text-anchor="middle" class="mono pill-text" fill="#D0A215">128 MiB budget</text>
+
+    <rect x="136" y="0" width="108" height="28" rx="6" fill="#142120" stroke="#3AA99F" stroke-width="1" />
+    <text x="190" y="18" text-anchor="middle" class="mono pill-text" fill="#3AA99F">0600 atomic</text>
+
+    <rect x="254" y="0" width="102" height="28" rx="6" fill="#151E28" stroke="#68A8E0" stroke-width="1" />
+    <text x="305" y="18" text-anchor="middle" class="mono pill-text" fill="#68A8E0">201 crates</text>
+
+    <rect x="366" y="0" width="144" height="28" rx="6" fill="#1C2014" stroke="#879A39" stroke-width="1" />
+    <text x="438" y="18" text-anchor="middle" class="mono pill-text" fill="#879A39">0 unwrap/unsafe</text>
+  </g>
+
+  <line x1="32" y1="76" x2="1168" y2="76" stroke="#403E3C" stroke-width="1" />
+
+  <!-- ==================== LAYER D: INTERFACES ==================== -->
+  <g transform="translate(32, 88)">
+    <rect x="0" y="0" width="1136" height="104" rx="10" fill="#1C1B1A" stroke="#403E3C" stroke-width="1.2" />
+    <rect x="0" y="0" width="146" height="104" rx="10" fill="#201B29" stroke="#A08BD6" stroke-width="1.2" />
+    <rect x="138" y="1" width="8" height="102" fill="#201B29" />
+    <line x1="146" y1="0" x2="146" y2="104" stroke="#A08BD6" stroke-width="1.2" />
+
+    <text x="16" y="28" class="mono layer-code" fill="#A08BD6">LAYER D</text>
+    <text x="16" y="54" class="sans layer-name">Interfaces</text>
+    <text x="16" y="76" class="mono layer-rule">imports D → A</text>
+    <text x="16" y="92" class="mono layer-rule">entrypoints</text>
+
+    <!-- D Card 1: CLI -->
+    <rect x="160" y="12" width="312" height="80" rx="7" fill="#282726" stroke="#403E3C" stroke-width="1" />
+    <rect x="160" y="12" width="4" height="80" rx="2" fill="#A08BD6" />
+    <text x="176" y="33" class="sans card-title">CLI &amp; Terminal UI</text>
+    <text x="176" y="53" class="mono card-code" fill="#A08BD6">exec · proxy · intercept · stdio · tui</text>
+    <text x="176" y="72" class="sans card-body">tail · compare · run · export · import · sanitize · doctor</text>
+
+    <!-- D Card 2: 7-Screen Web Workbench -->
+    <rect x="486" y="12" width="312" height="80" rx="7" fill="#282726" stroke="#403E3C" stroke-width="1" />
+    <rect x="486" y="12" width="4" height="80" rx="2" fill="#A08BD6" />
+    <text x="502" y="33" class="sans card-title">7-Screen Web Workbench</text>
+    <text x="502" y="53" class="mono card-code" fill="#A08BD6">/__wiretap/ · offline single bundle</text>
+    <text x="502" y="72" class="sans card-body" style="font-size:10.8px">Overview · Traffic · Conv · Topology · Failures · MCP</text>
+
+    <!-- D Card 3: Service -->
+    <rect x="812" y="12" width="312" height="80" rx="7" fill="#282726" stroke="#403E3C" stroke-width="1" />
+    <rect x="812" y="12" width="4" height="80" rx="2" fill="#A08BD6" />
+    <text x="828" y="33" class="sans card-title">Service, Sidecar &amp; MCP Server</text>
+    <text x="828" y="53" class="mono card-code" fill="#A08BD6">HTTP/SSE feed · /mcp · 16 tools</text>
+    <text x="828" y="72" class="sans card-body">replay · ws-replay · mcp-invoke · loopback &amp; lease auth</text>
+  </g>
+
+  <!-- Downward Arrows D -> C -->
+  <g>
+    <line x1="348" y1="192" x2="348" y2="213" stroke="#A08BD6" stroke-width="1.8" marker-end="url(#arr-d)" />
+    <line x1="674" y1="192" x2="674" y2="213" stroke="#A08BD6" stroke-width="1.8" marker-end="url(#arr-d)" />
+    <line x1="1000" y1="192" x2="1000" y2="213" stroke="#A08BD6" stroke-width="1.8" marker-end="url(#arr-d)" />
+    <text x="512" y="209" text-anchor="middle" class="mono flow-note">strict downward calls only</text>
+    <text x="838" y="209" text-anchor="middle" class="mono flow-note">zero upward imports</text>
+  </g>
+
+  <!-- ==================== LAYER C: ANALYSIS ==================== -->
+  <g transform="translate(32, 218)">
+    <rect x="0" y="0" width="1136" height="104" rx="10" fill="#1C1B1A" stroke="#403E3C" stroke-width="1.2" />
+    <rect x="0" y="0" width="146" height="104" rx="10" fill="#261C14" stroke="#E6833E" stroke-width="1.2" />
+    <rect x="138" y="1" width="8" height="102" fill="#261C14" />
+    <line x1="146" y1="0" x2="146" y2="104" stroke="#E6833E" stroke-width="1.2" />
+
+    <text x="16" y="28" class="mono layer-code" fill="#E6833E">LAYER C</text>
+    <text x="16" y="54" class="sans layer-name">Analysis</text>
+    <text x="16" y="76" class="mono layer-rule">imports C → A</text>
+    <text x="16" y="92" class="mono layer-rule">pure pipelines</text>
+
+    <!-- C Card 1: Inspect + GraphQL + gRPC + FilterExpr -->
+    <rect x="160" y="12" width="312" height="80" rx="7" fill="#282726" stroke="#403E3C" stroke-width="1" />
+    <rect x="160" y="12" width="4" height="80" rx="2" fill="#E6833E" />
+    <text x="176" y="33" class="sans card-title">Inspect + GraphQL + gRPC + FilterExpr</text>
+    <text x="176" y="53" class="mono card-code" fill="#E6833E">zero-dep wire decoders &amp; query AST</text>
+    <text x="176" y="72" class="sans card-body" style="font-size:11px">GraphQL · Protobuf/gRPC · shared FilterExpr AST</text>
+
+    <!-- C Card 2: Compare + Runner + Replay -->
+    <rect x="486" y="12" width="312" height="80" rx="7" fill="#282726" stroke="#403E3C" stroke-width="1" />
+    <rect x="486" y="12" width="4" height="80" rx="2" fill="#E6833E" />
+    <text x="502" y="33" class="sans card-title">Compare + Runner + Replay</text>
+    <text x="502" y="53" class="mono card-code" fill="#E6833E">dual-server diff · scored scripts</text>
+    <text x="502" y="72" class="sans card-body" style="font-size:10.8px">Red-control parity checks · state carry · HTTP &amp; WS replay</text>
+
+    <!-- C Card 3: Export + Import + Sanitize -->
+    <rect x="812" y="12" width="312" height="80" rx="7" fill="#282726" stroke="#403E3C" stroke-width="1" />
+    <rect x="812" y="12" width="4" height="80" rx="2" fill="#E6833E" />
+    <text x="828" y="33" class="sans card-title">Export + Import + Sanitize</text>
+    <text x="828" y="53" class="mono card-code" fill="#E6833E">HAR 1.2 · cURL --http2 · OpenAPI 3.1</text>
+    <text x="828" y="72" class="sans card-body">HAR import · deterministic redaction + SHA-256 receipt</text>
+  </g>
+
+  <!-- Downward Arrows C -> B -->
+  <g>
+    <line x1="348" y1="322" x2="348" y2="343" stroke="#E6833E" stroke-width="1.8" marker-end="url(#arr-c)" />
+    <line x1="674" y1="322" x2="674" y2="343" stroke="#E6833E" stroke-width="1.8" marker-end="url(#arr-c)" />
+    <line x1="1000" y1="322" x2="1000" y2="343" stroke="#E6833E" stroke-width="1.8" marker-end="url(#arr-c)" />
+    <text x="512" y="339" text-anchor="middle" class="mono flow-note">drives live capture &amp; plugins</text>
+    <text x="838" y="339" text-anchor="middle" class="mono flow-note">shared WireEvent stream</text>
+  </g>
+
+  <!-- ==================== LAYER B: CAPTURE ==================== -->
+  <g transform="translate(32, 348)">
+    <rect x="0" y="0" width="1136" height="140" rx="10" fill="#1C1B1A" stroke="#403E3C" stroke-width="1.2" />
+    <rect x="0" y="0" width="146" height="140" rx="10" fill="#141E29" stroke="#68A8E0" stroke-width="1.2" />
+    <rect x="138" y="1" width="8" height="138" fill="#141E29" />
+    <line x1="146" y1="0" x2="146" y2="140" stroke="#68A8E0" stroke-width="1.2" />
+
+    <text x="16" y="34" class="mono layer-code" fill="#68A8E0">LAYER B</text>
+    <text x="16" y="60" class="sans layer-name">Capture</text>
+    <text x="16" y="84" class="mono layer-rule">imports B → A</text>
+    <text x="16" y="100" class="mono layer-rule">protocol I/O</text>
+
+    <!-- B Row 1 -->
+    <rect x="160" y="10" width="312" height="56" rx="7" fill="#282726" stroke="#403E3C" stroke-width="1" />
+    <rect x="160" y="10" width="4" height="56" rx="2" fill="#68A8E0" />
+    <text x="176" y="30" class="sans card-title">Reverse Proxy + WebSocket</text>
+    <text x="176" y="50" class="sans card-body">HTTP/1.1 &amp; 101 WS bidirectional frame tap</text>
+
+    <rect x="486" y="10" width="312" height="56" rx="7" fill="#282726" stroke="#403E3C" stroke-width="1" />
+    <rect x="486" y="10" width="4" height="56" rx="2" fill="#68A8E0" />
+    <text x="502" y="30" class="sans card-title">TLS &amp; Plain-HTTP Intercept</text>
+    <text x="502" y="50" class="sans card-body">MITM H1 + H2 + gRPC trailers + WS upgrades</text>
+
+    <rect x="812" y="10" width="312" height="56" rx="7" fill="#282726" stroke="#403E3C" stroke-width="1" />
+    <rect x="812" y="10" width="4" height="56" rx="2" fill="#68A8E0" />
+    <text x="828" y="30" class="sans card-title">Declarative Rules Engine</text>
+    <text x="828" y="50" class="sans card-body" style="font-size:10.6px">Match · Rewrite · Mock · Map Local (O_NOFOLLOW) · Fault</text>
+
+    <!-- B Row 2 -->
+    <rect x="160" y="74" width="312" height="56" rx="7" fill="#282726" stroke="#403E3C" stroke-width="1" />
+    <rect x="160" y="74" width="4" height="56" rx="2" fill="#68A8E0" />
+    <text x="176" y="94" class="sans card-title">Active MCP Client + OAuth</text>
+    <text x="176" y="114" class="sans card-body">Streamable HTTP JSON/SSE · RFC 9728 / 8414</text>
+
+    <rect x="486" y="74" width="312" height="56" rx="7" fill="#282726" stroke="#403E3C" stroke-width="1" />
+    <rect x="486" y="74" width="4" height="56" rx="2" fill="#68A8E0" />
+    <text x="502" y="94" class="sans card-title">Stdio Tap</text>
+    <text x="502" y="114" class="sans card-body">Newline JSON-RPC child tap (MCP, ACP, Codex)</text>
+
+    <rect x="812" y="74" width="312" height="56" rx="7" fill="#282726" stroke="#403E3C" stroke-width="1" />
+    <rect x="812" y="74" width="4" height="56" rx="2" fill="#68A8E0" />
+    <text x="828" y="94" class="sans card-title">Connectors + Plugin Host</text>
+    <text x="828" y="114" class="sans card-body">Wire shapes, lint rules &amp; data-only facet plugins</text>
+  </g>
+
+  <!-- Downward Arrows B -> A -->
+  <g>
+    <line x1="348" y1="488" x2="348" y2="509" stroke="#68A8E0" stroke-width="1.8" marker-end="url(#arr-b)" />
+    <line x1="674" y1="488" x2="674" y2="509" stroke="#68A8E0" stroke-width="1.8" marker-end="url(#arr-b)" />
+    <line x1="1000" y1="488" x2="1000" y2="509" stroke="#68A8E0" stroke-width="1.8" marker-end="url(#arr-b)" />
+    <text x="512" y="505" text-anchor="middle" class="mono flow-note">bounded writes &amp; trust guards</text>
+    <text x="838" y="505" text-anchor="middle" class="mono flow-note">single contract owner</text>
+  </g>
+
+  <!-- ==================== LAYER A: RECORD ==================== -->
+  <g transform="translate(32, 514)">
+    <rect x="0" y="0" width="1136" height="134" rx="10" fill="#1C1B1A" stroke="#403E3C" stroke-width="1.2" />
+    <rect x="0" y="0" width="146" height="134" rx="10" fill="#132221" stroke="#3AA99F" stroke-width="1.2" />
+    <rect x="138" y="1" width="8" height="132" fill="#132221" />
+    <line x1="146" y1="0" x2="146" y2="134" stroke="#3AA99F" stroke-width="1.2" />
+
+    <text x="16" y="34" class="mono layer-code" fill="#3AA99F">LAYER A</text>
+    <text x="16" y="60" class="sans layer-name">Record</text>
+    <text x="16" y="84" class="mono layer-rule">base layer only</text>
+    <text x="16" y="100" class="mono layer-rule">contracts &amp; I/O</text>
+
+    <!-- A Row 1 -->
+    <rect x="160" y="10" width="312" height="53" rx="7" fill="#282726" stroke="#403E3C" stroke-width="1" />
+    <rect x="160" y="10" width="4" height="53" rx="2" fill="#3AA99F" />
+    <text x="176" y="29" class="sans card-title">WireEvent JSONL</text>
+    <text x="176" y="48" class="sans card-body">Additive v1 schema shared across all modes</text>
+
+    <rect x="486" y="10" width="312" height="53" rx="7" fill="#282726" stroke="#403E3C" stroke-width="1" />
+    <rect x="486" y="10" width="4" height="53" rx="2" fill="#3AA99F" />
+    <text x="502" y="29" class="sans card-title">Async WireLog + LosslessLog</text>
+    <text x="502" y="48" class="sans card-body">sync_channel(1024) · 64 KiB BufWriter · flush_barrier()</text>
+
+    <rect x="812" y="10" width="312" height="53" rx="7" fill="#282726" stroke="#403E3C" stroke-width="1" />
+    <rect x="812" y="10" width="4" height="53" rx="2" fill="#3AA99F" />
+    <text x="828" y="29" class="sans card-title">Direct http_client</text>
+    <text x="828" y="48" class="sans card-body">hyper + tokio-rustls (zero reqwest dependency)</text>
+
+    <!-- A Row 2 -->
+    <rect x="160" y="71" width="312" height="53" rx="7" fill="#282726" stroke="#403E3C" stroke-width="1" />
+    <rect x="160" y="71" width="4" height="53" rx="2" fill="#3AA99F" />
+    <text x="176" y="90" class="sans card-title">Security + SessionCa + Leases</text>
+    <text x="176" y="109" class="sans card-body">Ephemeral 0700 CA · HMAC leases · SSRF IP pinning</text>
+
+    <rect x="486" y="71" width="312" height="53" rx="7" fill="#282726" stroke="#403E3C" stroke-width="1" />
+    <rect x="486" y="71" width="4" height="53" rx="2" fill="#3AA99F" />
+    <text x="502" y="90" class="sans card-title">Bounded &amp; Atomic 0600 I/O</text>
+    <text x="502" y="109" class="sans card-body">bounded_io · atomic_io::replace_private · child_io</text>
+
+    <rect x="812" y="71" width="312" height="53" rx="7" fill="#282726" stroke="#403E3C" stroke-width="1" />
+    <rect x="812" y="71" width="4" height="53" rx="2" fill="#3AA99F" />
+    <text x="828" y="90" class="sans card-title">CaptureByteBudget</text>
+    <text x="828" y="109" class="sans card-body">128 MiB semaphore · 16 MiB FeedHub · mimalloc</text>
+  </g>
+
+  <!-- Bottom Invariant Line -->
+  <text x="32" y="663" class="mono footer">Rule: each module imports only from its own layer or a lower layer · Edition 2024 · Rust 1.100.1</text>
+  <text x="1168" y="663" text-anchor="end" class="mono footer">10.24 MiB stripped release binary · offline-first</text>
+</svg>

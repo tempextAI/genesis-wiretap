@@ -1,0 +1,4 @@
+{"name":"initialize result","test_field":"result.protocolVersion","note":"the negotiated revision, which may differ from the one the client asked for"}
+{"name":"serverInfo","test_field":"result.serverInfo.name","note":"reverse-dns service identity, for example ai.tempext.genesis-wiretap"}
+{"name":"tools/list result","test_field":"result.tools","note":"array of tool contracts; may include the SDK fixture gmcp.echo"}
+{"name":"jsonrpc error","test_field":"error.code","note":"-32601 unknown method, -32602 invalid params, -32002 unavailable"}

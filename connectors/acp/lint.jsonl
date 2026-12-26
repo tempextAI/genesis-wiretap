@@ -1,0 +1,4 @@
+{"id":"acp.rpc.error","severity":"warn","when":"http_status_at_least","params":{"status":500},"message":"The tap maps an agent JSON-RPC error to status {status}. Check the error code and message."}
+{"id":"acp.frame.truncated","severity":"warn","when":"body_contains","params":{"text":"…("},"message":"The reply contains the capture limit marker. Check the body length before reading it as a complete frame."}
+{"id":"acp.mcp.capabilities","severity":"info","when":"body_contains","params":{"text":"\"mcpCapabilities\""},"message":"The agent reports MCP capabilities. Check session/new for the servers the client requested."}
+{"id":"acp.prompt.stop","severity":"info","when":"body_contains","params":{"text":"\"stopReason\""},"message":"Check stopReason to distinguish a completed turn from cancellation or a limit."}

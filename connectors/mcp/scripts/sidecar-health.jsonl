@@ -1,0 +1,5 @@
+{"name":"health is ready","path":"/health","expect":{"status":200,"json":{"status":"ok","ready":true,"service":"ai.tempext.genesis-wiretap"}},"save":{"ver":"version"}}
+{"name":"version agrees with health and names the build profile","path":"/version","expect":{"status":200,"json":{"version":"{{ver}}","build":"release"}}}
+{"name":"describe advertises the service","path":"/describe","expect":{"status":200,"contains":"ai.tempext.genesis-wiretap"}}
+{"name":"openapi is served","path":"/openapi.json","expect":{"status":200,"contains":"openapi"}}
+{"name":"unknown route is refused","path":"/__nope","expect":{"status":404}}

@@ -1,0 +1,219 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 540" width="1200" height="540" role="img" aria-labelledby="mcp-title mcp-desc">
+  <title id="mcp-title">Genesis Wiretap — Active MCP 2025-11-25 / 2026-07-28 and Security Boundary</title>
+  <desc id="mcp-desc">Security boundary diagram for active MCP inspection and OAuth diagnostics: Browser and CLI callers, Pre-Body Auth Gate enforcing exact host:port not_same_origin on loopback and TLS plus single-use X-Genesis-Lease off loopback, Pinned-SocketAddr SSRF and DNS-rebinding guard blocking loopback, RFC1918, CGNAT, link-local, metadata 169.254.169.254, and redirects, and Streamable HTTP JSON/SSE with RFC 9728 and RFC 8414 OAuth checks.</desc>
+
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+      .eyebrow { font-size: 11px; font-weight: 700; letter-spacing: 0.12em; fill: #9B9993; }
+      .h1 { font-size: 20px; font-weight: 700; fill: #CECDC3; letter-spacing: -0.01em; }
+      .pill-text { font-size: 11px; font-weight: 600; }
+      .zone-label { font-size: 10.5px; font-weight: 700; letter-spacing: 0.11em; }
+      .col-title { font-size: 14px; font-weight: 700; fill: #CECDC3; }
+      .card-title { font-size: 12px; font-weight: 700; fill: #CECDC3; }
+      .body { font-size: 11px; fill: #9B9993; }
+      .code { font-size: 10.8px; font-weight: 600; }
+      .inv-title { font-size: 11.5px; font-weight: 700; }
+      .footer { font-size: 11px; fill: #9B9993; }
+    </style>
+
+    <pattern id="sec-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="0.8" fill="#282726" />
+    </pattern>
+
+    <marker id="arr-p" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1,1 L9,5 L1,9 z" fill="#A08BD6" />
+    </marker>
+    <marker id="arr-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1,1 L9,5 L1,9 z" fill="#D0A215" />
+    </marker>
+    <marker id="arr-o" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1,1 L9,5 L1,9 z" fill="#E6833E" />
+    </marker>
+  </defs>
+
+  <!-- Canvas -->
+  <rect x="0" y="0" width="1200" height="540" fill="#100F0F" />
+  <rect x="0" y="0" width="1200" height="540" fill="url(#sec-grid)" opacity="0.6" />
+  <rect x="10" y="10" width="1180" height="520" rx="12" fill="none" stroke="#282726" stroke-width="1.5" />
+
+  <!-- Header -->
+  <text x="32" y="38" class="mono eyebrow">GENESIS WIRETAP · SECURITY BOUNDARY</text>
+  <text x="32" y="63" class="sans h1">Active MCP (2025-11-25 / 2026-07-28) &amp; Trust Guards</text>
+
+  <!-- Top Right Pills -->
+  <g transform="translate(716, 28)">
+    <rect x="0" y="0" width="126" height="28" rx="6" fill="#211D14" stroke="#D0A215" stroke-width="1" />
+    <text x="63" y="18" text-anchor="middle" class="mono pill-text" fill="#D0A215">Pre-Body Auth</text>
+
+    <rect x="136" y="0" width="152" height="28" rx="6" fill="#261C14" stroke="#E6833E" stroke-width="1" />
+    <text x="212" y="18" text-anchor="middle" class="mono pill-text" fill="#E6833E">Pinned SocketAddr</text>
+
+    <rect x="298" y="0" width="154" height="28" rx="6" fill="#201B29" stroke="#A08BD6" stroke-width="1" />
+    <text x="375" y="18" text-anchor="middle" class="mono pill-text" fill="#A08BD6">In-Memory Bearer</text>
+  </g>
+
+  <line x1="32" y1="76" x2="1168" y2="76" stroke="#403E3C" stroke-width="1" />
+
+  <!-- Zone Eyebrows -->
+  <text x="32" y="99" class="mono zone-label" fill="#A08BD6">1 · CALLER SURFACE</text>
+  <text x="310" y="99" class="mono zone-label" fill="#D0A215">2 · INGRESS AUTH GATE</text>
+  <text x="634" y="99" class="mono zone-label" fill="#E6833E">3 · EGRESS SSRF &amp; DNS GUARD</text>
+  <text x="932" y="99" class="mono zone-label" fill="#3AA99F">4 · TARGET MCP &amp; OAUTH</text>
+
+  <!-- ==================== COL 1: BROWSER / CLI CALLER ==================== -->
+  <g transform="translate(32, 108)">
+    <rect x="0" y="0" width="248" height="324" rx="10" fill="#1C1B1A" stroke="#A08BD6" stroke-width="1.4" />
+    <text x="14" y="28" class="sans col-title">Browser / CLI</text>
+    <line x1="14" y1="40" x2="234" y2="40" stroke="#282726" stroke-width="1" />
+
+    <!-- Sub-card 1A -->
+    <rect x="14" y="52" width="220" height="96" rx="7" fill="#282726" stroke="#403E3C" stroke-width="1" />
+    <text x="24" y="72" class="sans card-title">7th Workbench MCP Screen</text>
+    <text x="24" y="91" class="mono code" fill="#A08BD6">POST /__wiretap/mcp-invoke</text>
+    <text x="24" y="111" class="sans body">In-memory-only bearer input</text>
+    <text x="24" y="128" class="sans body">Never saved to storage or URL</text>
+
+    <!-- Sub-card 1B -->
+    <rect x="14" y="158" width="220" height="72" rx="7" fill="#282726" stroke="#403E3C" stroke-width="1" />
+    <text x="24" y="178" class="mono code" fill="#68A8E0">mcp-call CLI</text>
+    <text x="24" y="198" class="sans body">Streamable HTTP JSON/SSE</text>
+    <text x="24" y="215" class="sans body">CLI-only --stdio child mode</text>
+
+    <!-- Sub-card 1C -->
+    <rect x="14" y="240" width="220" height="72" rx="7" fill="#282726" stroke="#403E3C" stroke-width="1" />
+    <text x="24" y="260" class="sans card-title">Active Operations</text>
+    <text x="24" y="280" class="mono body" style="font-size:9.8px">inspect · tools/list · tools/call</text>
+    <text x="24" y="298" class="mono body" style="font-size:9.8px">resources/read · prompts · oauth</text>
+  </g>
+
+  <!-- Arrow 1 -> 2 -->
+  <line x1="280" y1="270" x2="304" y2="270" stroke="#A08BD6" stroke-width="2" marker-end="url(#arr-p)" />
+
+  <!-- ==================== COL 2: PRE-BODY AUTH GATE ==================== -->
+  <g transform="translate(310, 108)">
+    <rect x="0" y="0" width="294" height="324" rx="10" fill="#1C1B1A" stroke="#D0A215" stroke-width="1.6" />
+    <text x="14" y="28" class="sans col-title">Pre-Body Auth Gate</text>
+    <rect x="160" y="13" width="120" height="20" rx="4" fill="#211D14" stroke="#D0A215" stroke-width="0.9" />
+    <text x="220" y="27" text-anchor="middle" class="mono code" fill="#D0A215">BEFORE BODY READ</text>
+    <line x1="14" y1="40" x2="280" y2="40" stroke="#282726" stroke-width="1" />
+
+    <!-- Sub-card 2A -->
+    <rect x="14" y="52" width="266" height="82" rx="7" fill="#282726" stroke="#403E3C" stroke-width="1" />
+    <text x="24" y="72" class="sans card-title">Loopback Origin Guard (127.0.0.1)</text>
+    <text x="24" y="92" class="mono code" fill="#D0A215">not_same_origin (exact host:port)</text>
+    <text x="24" y="111" class="sans body">Checks /__wiretap/mcp-invoke, replay,</text>
+    <text x="24" y="125" class="sans body">ws-replay, ws, and /mcp before read</text>
+
+    <!-- Sub-card 2B -->
+    <rect x="14" y="144" width="266" height="82" rx="7" fill="#282726" stroke="#403E3C" stroke-width="1" />
+    <text x="24" y="164" class="sans card-title">Off-Loopback Lease &amp; TLS</text>
+    <text x="24" y="184" class="mono code" style="font-size:10px" fill="#3AA99F">TLS cert + single-use X-Genesis-Lease</text>
+    <text x="24" y="203" class="sans body">Mandatory HMAC capability lease</text>
+    <text x="24" y="217" class="sans body">verified prior to buffering body bytes</text>
+
+    <!-- Sub-card 2C -->
+    <rect x="14" y="236" width="266" height="76" rx="7" fill="#261B19" stroke="#E6833E" stroke-width="1" />
+    <text x="24" y="255" class="sans card-title">Strict Web Transport Policy</text>
+    <text x="24" y="274" class="mono code" style="font-size:9.6px" fill="#E6833E">HTTP/HTTPS only on /__wiretap/mcp-invoke</text>
+    <text x="24" y="295" class="sans body">Rejects stdio &amp; child process spawn</text>
+  </g>
+
+  <!-- Arrow 2 -> 3 -->
+  <line x1="604" y1="270" x2="628" y2="270" stroke="#D0A215" stroke-width="2" marker-end="url(#arr-a)" />
+
+  <!-- ==================== COL 3: SSRF & DNS-REBINDING GUARD ==================== -->
+  <g transform="translate(634, 108)">
+    <rect x="0" y="0" width="268" height="324" rx="10" fill="#1C1B1A" stroke="#E6833E" stroke-width="1.6" />
+    <text x="14" y="28" class="sans col-title" style="font-size:13.2px">SSRF &amp; DNS Guard</text>
+    <rect x="156" y="13" width="98" height="20" rx="4" fill="#261C14" stroke="#E6833E" stroke-width="0.9" />
+    <text x="205" y="27" text-anchor="middle" class="mono code" style="font-size:9.8px" fill="#E6833E">RESOLVE ONCE</text>
+    <line x1="14" y1="40" x2="254" y2="40" stroke="#282726" stroke-width="1" />
+
+    <!-- Sub-card 3A: Blocked CIDRs -->
+    <rect x="14" y="52" width="240" height="154" rx="7" fill="#282726" stroke="#403E3C" stroke-width="1" />
+    <text x="24" y="72" class="sans card-title">Blocked IP Ranges</text>
+
+    <text x="24" y="94" class="mono code" style="font-size:10px" fill="#E6833E">Loopback</text>
+    <text x="102" y="94" class="mono body" style="font-size:9.8px">127.0.0.0/8 · ::1</text>
+
+    <text x="24" y="114" class="mono code" style="font-size:10px" fill="#E6833E">Unspecified</text>
+    <text x="102" y="114" class="mono body" style="font-size:9.8px">0.0.0.0/8 · ::</text>
+
+    <text x="24" y="134" class="mono code" style="font-size:10px" fill="#E6833E">RFC1918</text>
+    <text x="102" y="134" class="mono body" style="font-size:9.8px">10/8 · 172.16 · 192.168</text>
+
+    <text x="24" y="154" class="mono code" style="font-size:10px" fill="#E6833E">CGNAT</text>
+    <text x="102" y="154" class="mono body" style="font-size:9.8px">RFC 6598 shared</text>
+
+    <text x="24" y="174" class="mono code" style="font-size:10px" fill="#E6833E">Link-Local</text>
+    <text x="102" y="174" class="mono body" style="font-size:9.8px">fe80::/10 · 169.254/16</text>
+
+    <text x="24" y="194" class="mono code" style="font-size:10px" fill="#D0A215">Metadata</text>
+    <text x="102" y="194" class="mono body" style="font-size:9.8px">169.254.169.254</text>
+
+    <!-- Sub-card 3B: Pinning & Redirects -->
+    <rect x="14" y="216" width="240" height="96" rx="7" fill="#282726" stroke="#403E3C" stroke-width="1" />
+    <text x="24" y="236" class="sans card-title">Pinned SocketAddr Dial</text>
+    <text x="24" y="256" class="mono code" fill="#879A39">connect(validated_socket_addr)</text>
+    <text x="24" y="276" class="sans body">Defeats DNS-rebinding TOCTOU</text>
+    <text x="24" y="295" class="sans body">HTTP redirects blocked (0 hops)</text>
+  </g>
+
+  <!-- Arrow 3 -> 4 -->
+  <line x1="902" y1="270" x2="926" y2="270" stroke="#E6833E" stroke-width="2" marker-end="url(#arr-o)" />
+
+  <!-- ==================== COL 4: STREAMABLE HTTP & OAUTH ==================== -->
+  <g transform="translate(932, 108)">
+    <rect x="0" y="0" width="236" height="324" rx="10" fill="#1C1B1A" stroke="#3AA99F" stroke-width="1.4" />
+    <text x="14" y="28" class="sans col-title">MCP &amp; OAuth</text>
+    <line x1="14" y1="40" x2="222" y2="40" stroke="#282726" stroke-width="1" />
+
+    <!-- Sub-card 4A -->
+    <rect x="14" y="52" width="208" height="86" rx="7" fill="#282726" stroke="#403E3C" stroke-width="1" />
+    <text x="24" y="72" class="sans card-title">Streamable HTTP</text>
+    <text x="24" y="91" class="mono code" fill="#3AA99F">2025-11-25 / 2026-07-28</text>
+    <text x="24" y="110" class="sans body">JSON &amp; SSE response streams</text>
+    <text x="24" y="126" class="sans body">Mcp-Session-Id lifecycle</text>
+
+    <!-- Sub-card 4B -->
+    <rect x="14" y="148" width="208" height="86" rx="7" fill="#282726" stroke="#403E3C" stroke-width="1" />
+    <text x="24" y="168" class="sans card-title">OAuth Diagnostics</text>
+    <text x="24" y="187" class="mono code" fill="#68A8E0">RFC 9728 · RFC 8414</text>
+    <text x="24" y="206" class="sans body">PKCE S256 · DCR · CIMD</text>
+    <text x="24" y="222" class="sans body">Protected resource checks</text>
+
+    <!-- Sub-card 4C -->
+    <rect x="14" y="244" width="208" height="68" rx="7" fill="#142120" stroke="#3AA99F" stroke-width="1" />
+    <text x="24" y="264" class="sans card-title">Bearer Scrubbing</text>
+    <text x="24" y="284" class="sans body">Authorization &amp; secrets stripped</text>
+    <text x="24" y="300" class="sans body">from logs, headers &amp; receipts</text>
+  </g>
+
+  <!-- ==================== BOTTOM SECURITY INVARIANTS BAR ==================== -->
+  <g transform="translate(32, 448)">
+    <rect x="0" y="0" width="1136" height="58" rx="8" fill="#1C1B1A" stroke="#403E3C" stroke-width="1" />
+
+    <!-- Invariant 1 -->
+    <rect x="12" y="10" width="4" height="38" rx="2" fill="#D0A215" />
+    <text x="26" y="26" class="mono inv-title" fill="#D0A215">FAIL CLOSED PRE-BODY</text>
+    <text x="26" y="43" class="sans body">Cross-origin or missing lease rejected before buffering</text>
+
+    <line x1="382" y1="10" x2="382" y2="48" stroke="#282726" stroke-width="1" />
+
+    <!-- Invariant 2 -->
+    <rect x="398" y="10" width="4" height="38" rx="2" fill="#E6833E" />
+    <text x="412" y="26" class="mono inv-title" fill="#E6833E">ZERO UNVALIDATED DIALS</text>
+    <text x="412" y="43" class="sans body">Blocked CIDRs &amp; redirects denied before TCP connect</text>
+
+    <line x1="762" y1="10" x2="762" y2="48" stroke="#282726" stroke-width="1" />
+
+    <!-- Invariant 3 -->
+    <rect x="778" y="10" width="4" height="38" rx="2" fill="#3AA99F" />
+    <text x="792" y="26" class="mono inv-title" fill="#3AA99F">ZERO SECRET PERSISTENCE</text>
+    <text x="792" y="43" class="sans body">Bearers stay in RAM; scrubbed from JSONL &amp; diagnostics</text>
+  </g>
+
+  <text x="32" y="523" class="mono footer">IPv4-mapped IPv6 (::ffff:169.254.169.254) normalized &amp; blocked · Direct Layer-A hyper + tokio-rustls client</text>
+</svg>

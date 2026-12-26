@@ -1,0 +1,2 @@
+{"ev":"request","seq":1,"t":0,"id":17,"method":"POST","path":"/session/ses_demo/message?directory=private","headers":{"authorization":"synthetic-only"},"body":"{\"parts\":[{\"type\":\"text\",\"text\":\"demo prompt\"}]}","side":"upstream"}
+{"ev":"response","seq":2,"t":9,"id":17,"side":"upstream","status":200,"headers":{},"body":"{\"info\":{\"id\":\"msg_demo\"},\"parts\":[]}","ms":9.0,"streamed":false}

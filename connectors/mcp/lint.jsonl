@@ -1,0 +1,6 @@
+{"id":"mcp.session.missing","severity":"bad","when":"http_request_after_initialize_without_session_id","message":"a Streamable-HTTP request after initialize carried no Mcp-Session-Id"}
+{"id":"mcp.protocol.mismatch","severity":"warn","when":"protocol_version_header_disagrees_with_negotiated","message":"the MCP-Protocol-Version header disagrees with the version initialize negotiated"}
+{"id":"mcp.call.before.initialize","severity":"bad","when":"tools_call_before_initialize","message":"a tools/call arrived before initialize completed"}
+{"id":"mcp.fixture.tool","severity":"info","when":"body_contains","params":{"text":"gmcp.echo"},"message":"this exchange names the SDK fixture tool gmcp.echo, which belongs to the serving framework and is not a capability of the server under test (genesis-mcp agrhv5)"}
+{"id":"mcp.frame.truncated","severity":"warn","when":"body_contains","params":{"text":"…("},"message":"an MCP frame hit the capture bound; raise --max-body-bytes before reading this as the whole frame"}
+{"id":"mcp.error.returned","severity":"warn","when":"body_contains","params":{"text":"\"error\""},"message":"the server returned a JSON-RPC error for this call; read the code before treating the call as served"}

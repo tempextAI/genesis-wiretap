@@ -1,0 +1,2530 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="wiretap-version" content="__WIRETAP_VERSION__">
+<meta name="color-scheme" content="light dark">
+<title>genesis-wiretap — protocol workbench</title>
+<style>
+:root{
+  color-scheme:light;
+  --bg:#FFFCF0; --panel:#F2F0E5; --panel2:#E6E4D9; --line:#CECDC3;
+  --text:#100F0F; --muted:#575653; --faint:#575653;
+  --a:#205EA6; --b:#1C6C66; --ok:#252D09; --warn:#3A2D04; --bad:#AF3029;
+  --sel:#BFE8D9; --sel-text:#100F0F; --chipbg:#E6E4D9;
+  --jkey:#205EA6; --jstr:#1C6C66; --jnum:#5E409D; --jbool:#9A3D08;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --bg:#100F0F; --panel:#1C1B1A; --panel2:#282726; --line:#403E3C;
+    --text:#CECDC3; --muted:#9B9993; --faint:#9B9993;
+    --a:#68A8E0; --b:#3AA99F; --ok:#879A39; --warn:#D0A215; --bad:#FFCABB;
+    --sel:#122F2C; --sel-text:#CECDC3; --chipbg:#282726;
+    --jkey:#68A8E0; --jstr:#3AA99F; --jnum:#A08BD6; --jbool:#E6833E;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#100F0F; --panel:#1C1B1A; --panel2:#282726; --line:#403E3C;
+  --text:#CECDC3; --muted:#9B9993; --faint:#9B9993;
+  --a:#68A8E0; --b:#3AA99F; --ok:#879A39; --warn:#D0A215; --bad:#FFCABB;
+  --sel:#122F2C; --sel-text:#CECDC3; --chipbg:#282726;
+  --jkey:#68A8E0; --jstr:#3AA99F; --jnum:#A08BD6; --jbool:#E6833E;
+}
+:root[data-theme="light"]{
+  color-scheme:light;
+  --bg:#FFFCF0; --panel:#F2F0E5; --panel2:#E6E4D9; --line:#CECDC3;
+  --text:#100F0F; --muted:#575653; --faint:#575653;
+  --a:#205EA6; --b:#1C6C66; --ok:#252D09; --warn:#3A2D04; --bad:#AF3029;
+  --sel:#BFE8D9; --sel-text:#100F0F; --chipbg:#E6E4D9;
+  --jkey:#205EA6; --jstr:#1C6C66; --jnum:#5E409D; --jbool:#9A3D08;
+}
+*{box-sizing:border-box;scrollbar-color:var(--line) var(--bg)}
+::selection{background:var(--sel);color:var(--sel-text)}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--text);font:14px/1.45 ui-monospace,"SF Mono",Menlo,Consolas,monospace;display:flex;flex-direction:column}
+header{padding:10px 16px 0;border-bottom:1px solid var(--line);background:var(--panel);flex-shrink:0}
+.eyebrow{font:600 10px/1 system-ui;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+h1{margin:3px 0 2px;font:600 15px/1.2 ui-monospace,"SF Mono",Menlo,monospace}
+.strip{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0 8px}
+.chip{display:inline-flex;gap:6px;align-items:center;background:var(--chipbg);border:1px solid var(--line);border-radius:3px;padding:3px 9px;font-size:11.5px;color:var(--muted)}
+.chip b{color:var(--text);font-variant-numeric:tabular-nums}
+.chip.live b{color:var(--ok)} .chip.diag b{color:var(--warn)}
+nav{
+  display:flex;gap:2px;overflow-x:auto;scrollbar-width:thin;-webkit-overflow-scrolling:touch;
+  background:
+    linear-gradient(90deg,var(--panel) 30%,transparent),
+    linear-gradient(90deg,transparent,var(--panel) 70%) 100% 0,
+    radial-gradient(farthest-side at 0 50%,color-mix(in srgb,var(--text) 18%,transparent),transparent),
+    radial-gradient(farthest-side at 100% 50%,color-mix(in srgb,var(--text) 18%,transparent),transparent) 100% 0;
+  background-repeat:no-repeat;
+  background-size:24px 100%,24px 100%,10px 100%,10px 100%;
+  background-attachment:local,local,scroll,scroll;
+}
+nav a{display:inline-block;padding:6px 12px;font:600 11px/1 system-ui;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);text-decoration:none;border:1px solid transparent;border-bottom:none;border-radius:3px 3px 0 0;white-space:nowrap}
+nav a[aria-current="page"]{color:var(--b);background:var(--bg);border-color:var(--line)}
+nav a:focus-visible{outline:2px solid var(--b);outline-offset:-2px}
+button{background:var(--chipbg);border:1px solid var(--line);border-radius:3px;color:var(--text);font:inherit;font-size:11.5px;padding:3px 10px;cursor:pointer}
+button:hover{border-color:var(--b)} button.active{border-color:var(--b);color:var(--b)}
+button:disabled{opacity:.55;cursor:not-allowed} button:disabled:hover{border-color:var(--line)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--b);outline-offset:1px}
+input[type=text],input[type=password],select,textarea{background:var(--panel2);border:1px solid var(--line);border-radius:3px;color:var(--text);caret-color:var(--b);font:inherit;font-size:11.5px;padding:3px 9px;max-width:100%}
+input[type=text]{width:180px}
+#filter{width:320px;max-width:100%}
+input[type=file]::file-selector-button{background:var(--chipbg);border:1px solid var(--line);border-radius:3px;color:var(--text);font:inherit;font-size:11.5px;padding:3px 10px;margin-right:8px;cursor:pointer}
+input[type=file]::file-selector-button:hover{border-color:var(--b)}
+summary{cursor:pointer}
+main{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column}
+.screen{flex:1;min-height:0;overflow-y:auto;padding:12px 16px}
+.screen[hidden]{display:none}
+#scr-traffic{padding:0;display:flex;overflow:hidden}
+#scr-traffic[hidden]{display:none}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;margin-bottom:14px}
+.report-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px;margin-bottom:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:10px 12px;min-width:0;overflow-wrap:anywhere}
+.card h3{margin:0 0 6px;font:600 10px/1 system-ui;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.card .big{font-size:18px;line-height:1.25;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;word-break:break-word}
+.card .sub{font-size:11px;color:var(--muted);margin-top:2px}
+.card.ok .big{color:var(--ok)} .card.warn .big{color:var(--warn)} .card.bad .big{color:var(--bad)}
+h2{font:600 11px/1 system-ui;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:16px 0 8px}
+table{border-collapse:collapse;width:100%;font-size:11.5px;font-variant-numeric:tabular-nums;background:var(--panel)}
+table button{white-space:nowrap}
+th,td{text-align:left;padding:4px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font:600 10px/1 system-ui;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+td.num,th.num{text-align:right}
+tr.rowlink{cursor:pointer} tr.rowlink:hover{background:var(--sel);color:var(--sel-text)}
+.tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:4px}
+.empty{color:var(--muted);padding:30px;text-align:center;font-size:12.5px}
+.state-banner{border:1px solid var(--line);border-left:3px solid var(--warn);background:var(--panel);padding:8px 12px;font-size:12px;margin-bottom:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.state-banner.error{border-left-color:var(--bad)}
+.badge{display:inline-block;border:1px solid var(--line);border-radius:3px;padding:1px 6px;font-size:10.5px;background:var(--chipbg)}
+.badge.ok{color:var(--ok)} .badge.warn{color:var(--warn)} .badge.bad{color:var(--bad)} .badge.muted{color:var(--muted)}
+.sev-error,.sev-bad{color:var(--bad)} .sev-warning,.sev-warn{color:var(--warn)} .sev-info{color:var(--muted)}
+/* traffic screen (log + detail) */
+#log,#stats{flex:1.2;min-width:0;overflow-y:auto;background:var(--panel2);border-right:1px solid var(--line);padding:6px 0}
+#stats{padding:10px 14px}
+.row{display:flex;gap:10px;padding:1px 10px 1px 14px;white-space:nowrap;cursor:pointer;font-size:12.5px;border-left:3px solid transparent}
+.row:hover{background:var(--sel);color:var(--sel-text)}
+.row.selected{background:var(--sel);color:var(--sel-text);border-left-color:var(--b)}
+.row.selected .seq,.row.selected .body,.row.selected .ms{color:var(--sel-text)}
+.row.diag-warn{border-left-color:var(--warn)}
+.row.diag-bad{border-left-color:var(--bad)}
+.row .seq{color:var(--muted);width:4ch;text-align:right;flex-shrink:0;font-variant-numeric:tabular-nums}
+.row .dir{width:6ch;flex-shrink:0;font-weight:600}
+.row.req .dir{color:var(--text)}
+.row.a .dir{color:var(--a)} .row.b .dir,.row.upstream .dir,.row.server .dir{color:var(--b)}
+.row.client .dir{color:var(--a)}
+.row.note{color:var(--muted)} .row.note .dir{color:var(--warn)}
+.row .body{overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
+.row.req .body{color:var(--text)}
+.row .ms{margin-left:auto;color:var(--muted);flex-shrink:0;font-variant-numeric:tabular-nums}
+.st2{color:var(--ok)} .st4{color:var(--warn)} .st5{color:var(--bad)}
+.v.identical{color:var(--ok)} .v.diverged{color:var(--bad)}
+#detail{flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+#traffic-banner:empty{display:none}
+#traffic-banner .state-banner{margin:0;border-left-width:3px;border-radius:0;border-top:none;border-right:none}
+#detail .dhead{padding:10px 14px;border-bottom:1px solid var(--line);background:var(--panel);font-size:12px}
+#protoExtra:empty{display:none}
+#protoExtra{border-bottom:1px solid var(--line);background:var(--panel);padding:8px 12px;max-height:42%;overflow:auto;flex-shrink:0}
+.proto-block{margin-bottom:8px}
+.proto-block:last-child{margin-bottom:0}
+.proto-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:6px;font-size:11.5px}
+.pb-tree{margin:4px 0 0;padding:6px 8px;background:var(--panel2);border:1px solid var(--line);border-radius:3px;font-size:11px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+.mcp-form{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-bottom:12px;background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:10px 12px}
+.mcp-field{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1 1 180px}
+.mcp-field label{font:600 10px/1 system-ui;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.mcp-field input,.mcp-field select{width:100%}
+.mcp-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.mcp-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.mcp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px;margin-bottom:14px}
+.mcp-args{width:100%;min-height:58px;resize:vertical;margin:6px 0}
+.mcp-result{background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:10px 12px;overflow:auto;max-height:360px;font-size:11.5px;white-space:pre-wrap;word-break:break-word}
+.dl{color:var(--muted);font-size:11.5px}
+.diagline{font-size:11.5px} .diagline.warn{color:var(--warn)} .diagline.bad{color:var(--bad)} .diagline.info{color:var(--muted)}
+.panes{flex:1;display:flex;min-height:0;overflow:hidden}
+.pane{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;border-right:1px solid var(--line)}
+.pane:last-child{border-right:none}
+.pane .phead{padding:6px 12px;font:600 10px/1 system-ui;letter-spacing:.12em;text-transform:uppercase;border-bottom:1px solid var(--line);flex-shrink:0}
+.pane.pa .phead{color:var(--a)} .pane.pb .phead{color:var(--b)}
+.pane pre{margin:0;flex:1;min-height:0;overflow:auto;padding:10px 12px;font-size:11.5px;line-height:1.5;background:var(--panel2);white-space:pre-wrap;word-break:break-word}
+.jk{color:var(--jkey)} .js{color:var(--jstr)} .jn{color:var(--jnum)} .jb{color:var(--jbool)}
+details.raw{margin-top:6px} details.raw pre{background:var(--panel2);border:1px solid var(--line);border-radius:3px;padding:8px;overflow-x:auto;font-size:11px;white-space:pre-wrap;word-break:break-word}
+footer{border-top:1px solid var(--line);background:var(--panel);padding:5px 16px;color:var(--muted);font-size:10.5px;flex-shrink:0}
+@media (max-width:900px){
+  #scr-traffic{flex-direction:column}
+  #log,#stats{flex:0 0 38%;border-right:none;border-bottom:1px solid var(--line);max-height:42%;min-height:120px}
+  #detail{flex:1 1 62%;min-height:0}
+  .panes{flex-direction:column;flex:1;min-height:0;overflow:hidden}
+  .pane{flex:1 1 50%;min-height:0;border-right:none;border-bottom:1px solid var(--line)}
+  .pane:last-child{border-bottom:none}
+  .cards{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+  .report-list,.mcp-grid{grid-template-columns:1fr}
+  input[type=text]{width:120px}
+  .mcp-field input,.mcp-field select{width:100%}
+  #filter{width:180px}
+}
+@media (prefers-reduced-motion: reduce){ *{scroll-behavior:auto !important} }
+</style>
+</head>
+<body>
+<header>
+  <div class="eyebrow">genesis-wiretap · protocol workbench</div>
+  <h1 id="title">protocol workbench</h1>
+  <div class="strip">
+    <span class="chip" id="conn">feed <b id="connState">loading…</b></span>
+    <span class="chip">events <b id="count">0</b></span>
+    <span class="chip">observations <b id="obsCount">0</b></span>
+    <span class="chip diag">diagnostics <b id="diagCount">0</b></span>
+    <input type="text" id="filter" placeholder="Filter: text or status>=400 method:POST proto:graphql|grpc|ws|h2" aria-label="Filter events by text or structured query (status>=400, method:POST, path:/api/*, proto:graphql, proto:grpc, proto:ws, proto:h2, kind:ws_frame)">
+    <button id="pause" aria-pressed="false" title="Pause or resume auto-scroll">Auto-scroll</button>
+    <button id="har">export HAR</button>
+    <button id="exportJson">export JSON</button>
+    <button id="themeToggle" type="button" aria-label="Toggle color theme">Theme</button>
+  </div>
+  <nav aria-label="workbench screens">
+    <a href="#/overview" data-screen="overview">Overview</a>
+    <a href="#/traffic" data-screen="traffic">Traffic</a>
+    <a href="#/conversations" data-screen="conversations">Conversations</a>
+    <a href="#/topology" data-screen="topology">Topology &amp; Tasks</a>
+    <a href="#/failures" data-screen="failures">Failures</a>
+    <a href="#/evidence" data-screen="evidence">Evidence</a>
+    <a href="#/mcp" data-screen="mcp">MCP</a>
+  </nav>
+</header>
+<main>
+  <section class="screen" id="scr-overview" aria-label="overview" tabindex="-1"></section>
+  <section class="screen" id="scr-traffic" aria-label="traffic" hidden>
+    <div id="log" role="listbox" aria-label="wire log" tabindex="0"></div>
+    <div id="stats" hidden></div>
+    <div id="detail">
+      <div id="traffic-banner"></div>
+      <div class="dhead" id="dhead">Select an exchange — ↑/↓ step · ⌘/Ctrl ×10 · ⌘⇧ ×50 · <button id="viewLog" class="active" aria-pressed="true">log</button> <button id="viewStats" aria-pressed="false">stats</button></div>
+      <div id="protoExtra"></div>
+      <div class="panes">
+        <div class="pane pa" id="paneA"><div class="phead" id="pheadA">request</div><pre id="preA">—</pre></div>
+        <div class="pane pb" id="paneB"><div class="phead" id="pheadB">response</div><pre id="preB">—</pre></div>
+      </div>
+    </div>
+  </section>
+  <section class="screen" id="scr-conversations" aria-label="conversations" hidden tabindex="-1"></section>
+  <section class="screen" id="scr-topology" aria-label="topology and tasks" hidden tabindex="-1"></section>
+  <section class="screen" id="scr-failures" aria-label="failures" hidden tabindex="-1"></section>
+  <section class="screen" id="scr-evidence" aria-label="evidence" hidden tabindex="-1"></section>
+  <section class="screen" id="scr-mcp" aria-label="mcp" hidden tabindex="-1"></section>
+</main>
+<footer>screens: 1–7 · filter: / · raw drilldown retained on Traffic · plugin facets are data-only and never executed — logs are JSONL, schema shared with the capture tooling</footer>
+<script type="application/json" id="connector-assets">__CONNECTOR_ASSETS__</script>
+<script>
+"use strict";
+// ============================================================================
+// Store: raw wire events (live feed) + normalized observations (imported
+// plugin run reports). Facets are DATA ONLY: every value rendered through
+// esc(); nothing from the feed or a report is ever executed or injected.
+// ============================================================================
+const events = [];
+const exchanges = {};      // id -> {req, responses:{side}, verdict, diags:[{sev,msg}]}
+const order = [];          // exchange ids in first-seen order (keyboard nav)
+const observations = [];   // normalized observations from imported reports
+const pluginDiags = [];    // diagnostics from imported reports
+const reports = [];        // {name, plugin, receipt, policy, outcome, failure}
+let selected = null, autoscroll = true, filter = "", parsedFilter = { terms: [] }, view = "log";
+let screen = "overview";
+let loadState = "loading"; // loading | live | replay | error
+let loadError = "";
+let importState = "";        // last report import. A redraw must not erase it.
+let replayUnavailable = false;
+let assetsError = "";
+const logEl = document.getElementById("log");
+const statsEl = document.getElementById("stats");
+const trafficBannerEl = document.getElementById("traffic-banner");
+const wiretapVersion = (() => {
+  const meta = document.querySelector('meta[name="wiretap-version"]');
+  const value = meta ? (meta.getAttribute("content") || "").trim() : "";
+  return value && !value.startsWith("__") ? value : "dev";
+})();
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const sevLabel = sev => (sev === "bad" || sev === "error") ? "Error" : (sev === "warn" || sev === "warning") ? "Warning" : "Info";
+// Escapes for BOTH text and quoted-attribute context: & < > " ' all covered
+// so a single helper is safe wherever untrusted capture or report data is
+// interpolated into innerHTML, including inside title="…" attributes.
+const esc = s => String(s)
+  .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+  .replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+
+// ---- wire lint -------------------------------------------------------------
+// Shapes and rules are DATA, carried in the connector-assets element above and
+// loaded with the active connector. This file holds no application knowledge:
+// it resolves dotted paths and evaluates a fixed set of rule tokens, and a rule
+// naming any other token is skipped rather than guessed at.
+const assets = (() => {
+  const el = document.getElementById("connector-assets");
+  const raw = el ? (el.textContent || "").trim() : "";
+  if (!raw || raw.startsWith("__")) return { id: null, shapes: [], lint: [] };
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object")
+      return {
+        id: parsed.id === undefined ? null : parsed.id,
+        shapes: Array.isArray(parsed.shapes) ? parsed.shapes : [],
+        lint: Array.isArray(parsed.lint) ? parsed.lint : [],
+      };
+  } catch (error) {
+    assetsError = error instanceof Error ? error.message : String(error);
+  }
+  return { id: null, shapes: [], lint: [] };
+})();
+// A shape matches when its test_field resolves, or when every all_of path
+// resolves. Only `undefined` fails a path; a present null resolves.
+function resolvePath(root, path){
+  let node = root;
+  for (const part of String(path).split(".")){
+    if (node === null || typeof node !== "object") return undefined;
+    node = node[part];
+  }
+  return node;
+}
+function shapeMatches(shape, parsed){
+  if (!shape || typeof shape !== "object") return false;
+  if (typeof shape.test_field === "string" && shape.test_field !== "")
+    return resolvePath(parsed, shape.test_field) !== undefined;
+  const fields = Array.isArray(shape.all_of) ? shape.all_of : [];
+  return fields.length > 0 && fields.every(f => resolvePath(parsed, f) !== undefined);
+}
+// Literal replacement of the three placeholders the console substitutes; no
+// other templating, and no expression is ever evaluated.
+function fillMessage(template, ctx){
+  return String(template)
+    .split("{status}").join(ctx.status === null ? "" : String(ctx.status))
+    .split("{outcome}").join(ctx.outcome === null ? "" : String(ctx.outcome))
+    .split("{reasons}").join(ctx.reasons.join("; "));
+}
+function ruleFires(rule, ctx){
+  const params = (rule.params && typeof rule.params === "object") ? rule.params : {};
+  switch (rule.when){
+    case "http_status_at_least": {
+      const floor = Number(params.status);
+      return ctx.status !== null && Number.isFinite(floor) && ctx.status >= floor;
+    }
+    case "body_contains": {
+      const text = typeof params.text === "string" ? params.text : "";
+      return text !== "" && ctx.body.includes(text);
+    }
+    case "json_body_unparsed":
+      return ctx.jsonGuard && !ctx.parsedOk;
+    case "json_200_object_matches_no_shape":
+      return ctx.jsonGuard && ctx.parsedOk && ctx.status === 200 &&
+        typeof ctx.parsed === "object" && ctx.parsed !== null &&
+        !assets.shapes.some(s => shapeMatches(s, ctx.parsed));
+    case "verdict_outcome_not":
+      return ctx.outcome !== null && ctx.outcome !== String(params.outcome);
+    // Cross-exchange and header-based rules. These see ctx.req, ctx.reqHeaders,
+    // ctx.reqBody, ctx.allExchanges, and ctx.currentIdx. A prior exchange is
+    // `ctx.allExchanges[i]` with `i < ctx.currentIdx`; a later exchange is
+    // `i > ctx.currentIdx`. requestJsonRpc() parses a JSON-RPC body, returning
+    // null if it is not JSON. initializeResponse() finds an initialize
+    // response in any exchange's responses map; the negotiated protocol
+    // version is `result.protocolVersion` on the response body.
+    case "http_request_after_initialize_without_session_id": {
+      if (!isMcpHttp(ctx.req) || ctx.currentIdx < 0 || !ctx.reqHeaders) return false;
+      if (lookupHeader(ctx.reqHeaders, "mcp-session-id") !== "" || statelessMcp(requestJsonRpc(ctx.reqBody))) return false;
+      return ctx.allExchanges.slice(0, ctx.currentIdx).some(ex => initializeResponse(ex) !== null);
+    }
+    case "protocol_version_header_disagrees_with_negotiated": {
+      if (!isMcpHttp(ctx.req) || ctx.currentIdx < 0 || !ctx.reqHeaders) return false;
+      const headerVer = lookupHeader(ctx.reqHeaders, "mcp-protocol-version");
+      if (headerVer === "" || statelessMcp(requestJsonRpc(ctx.reqBody))) return false;
+      const negotiated = ctx.allExchanges.slice(0, ctx.currentIdx).map(initializeResponse).find(v => v !== null);
+      return negotiated !== undefined && negotiated !== null && negotiated !== headerVer;
+    }
+    case "tools_call_before_initialize": {
+      if (!ctx.req || ctx.reqBody === "") return false;
+      const tcFrame = requestJsonRpc(ctx.reqBody);
+      if (!tcFrame || tcFrame.method !== "tools/call" || statelessMcp(tcFrame)) return false;
+      const tcPrior = ctx.allExchanges.slice(0, ctx.currentIdx).map(initializeResponse).find(v => v !== null);
+      return tcPrior === undefined;
+    }
+    case "interact_without_get_screen": {
+      if (!ctx.req || ctx.reqBody === "" || ctx.currentIdx < 0) return false;
+      const acFrame = requestJsonRpc(ctx.reqBody);
+      if (!acFrame) return false;
+      const acIsAction = acFrame.method === "interact" || acFrame.method === "send_input" ||
+        (acFrame.method === "tools/call" && acFrame.params && (acFrame.params.name === "interact" || acFrame.params.name === "send_input"));
+      if (!acIsAction) return false;
+      return !ctx.allExchanges.slice(ctx.currentIdx + 1).some(ex => {
+        if (!ex || !ex.req) return false;
+        const later = requestJsonRpc(ex.req.body);
+        if (!later) return false;
+        return later.method === "get_screen" ||
+          (later.method === "tools/call" && later.params && later.params.name === "get_screen");
+      });
+    }
+    default:
+      return false;
+  }
+}
+function lookupHeader(headers, name){
+  // Case-insensitive header lookup. Returns "" when the header is absent or
+  // when headers is missing.
+  if (!headers || typeof headers !== "object") return "";
+  const want = String(name).toLowerCase();
+  for (const k of Object.keys(headers)){
+    if (String(k).toLowerCase() === want){
+      const v = headers[k];
+      return typeof v === "string" ? v : (v === null || v === undefined ? "" : String(v));
+    }
+  }
+  return "";
+}
+function requestJsonRpc(body){
+  // Parse a JSON-RPC body string; returns the object or null on parse failure
+  // or non-object payload. Used by every cross-exchange rule.
+  if (typeof body !== "string") return null;
+  const trimmed = body.trim();
+  if (!trimmed.startsWith("{")) return null;
+  try {
+    const obj = JSON.parse(trimmed);
+    if (obj && typeof obj === "object" && !Array.isArray(obj)) return obj;
+    return null;
+  } catch (error) {
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  }
+}
+// The stateless revision carries the version and client capabilities per call.
+// Do not apply a different exchange's legacy session to that call.
+function statelessMcp(frame){
+  if (!frame || frame.jsonrpc !== "2.0" || typeof frame.method !== "string") return false;
+  const meta = frame.params?._meta;
+  const caps = meta?.["io.modelcontextprotocol/clientCapabilities"];
+  return meta?.["io.modelcontextprotocol/protocolVersion"] === "2026-07-28" &&
+    caps !== null && typeof caps === "object" && !Array.isArray(caps);
+}
+function isMcpHttp(req){
+  return req && ["POST", "GET", "DELETE"].includes(req.method);
+}
+function initializeResponse(exchange){
+  // Find an initialize response in any side of an exchange. Returns the
+  // negotiated protocolVersion string, or null. The response body must
+  // parse as JSON-RPC with result.protocolVersion set.
+  if (!exchange || !exchange.responses || requestJsonRpc(exchange.req?.body)?.method !== "initialize") return null;
+  for (const side of Object.keys(exchange.responses)){
+    const r = exchange.responses[side];
+    if (!r || typeof r.body !== "string") continue;
+    const obj = requestJsonRpc(r.body);
+    if (obj && obj.result && typeof obj.result.protocolVersion === "string") return obj.result.protocolVersion;
+  }
+  return null;
+}
+function lint(x, idx){
+  const diags = [];
+  const r = x.responses && (x.responses.upstream || x.responses.server || x.responses.b || x.responses.a);
+  // Some rules are about requests and their headers (session-id, protocol
+  // version) or the position of an exchange in the capture (interact without
+  // a following get_screen, tools/call before initialize). They must run for
+  // a request that has not yet been answered, so the early return on !r is
+  // gone — response-based rules still guard on their own (e.g. ctx.status).
+  const ct = (r && r.headers && r.headers["content-type"]) || "";
+  const status = (r && typeof r.status === "number" && Number.isFinite(r.status)) ? r.status : null;
+  const body = (r && typeof r.body === "string") ? r.body : "";
+  const reqBody = (x.req && typeof x.req.body === "string") ? x.req.body : "";
+  const reqHeaders = (x.req && x.req.headers && typeof x.req.headers === "object") ? x.req.headers : null;
+  const ctx = {
+    status, body, parsed: undefined, parsedOk: false, jsonGuard: false, outcome: null, reasons: [],
+    req: x.req || null, reqBody, reqHeaders,
+    currentIdx: typeof idx === "number" ? idx : -1,
+    allExchanges: order.map(id => exchanges[id]),
+  };
+  ctx.jsonGuard = !!r && !r.streamed && ct.startsWith("application/json") && body !== "";
+  if (ctx.jsonGuard){
+    try {
+      ctx.parsed = JSON.parse(body);
+      ctx.parsedOk = true;
+    } catch (error) {
+      ctx.parsedOk = false;
+      ctx.parseError = error instanceof Error ? error.message : String(error);
+    }
+  }
+  if (x.verdict){
+    ctx.outcome = String(x.verdict.outcome);
+    ctx.reasons = Array.isArray(x.verdict.reasons) ? x.verdict.reasons.map(String) : [];
+  }
+  // Rules run in file order; at most one rule per group fires.
+  const fired = new Set();
+  for (const rule of assets.lint){
+    if (!rule || typeof rule !== "object") continue;
+    if (!["bad","warn","info"].includes(rule.severity)) continue;
+    if (rule.group && fired.has(rule.group)) continue;
+    if (!ruleFires(rule, ctx)) continue;
+    if (rule.group) fired.add(rule.group);
+    diags.push({ sev: rule.severity, msg: fillMessage(rule.message, ctx) });
+  }
+  return diags;
+}
+function sevRank(diags){ return diags.some(d=>d.sev==="bad") ? "bad" : diags.some(d=>d.sev==="warn") ? "warn" : ""; }
+
+// ---- stdio transport detection ---------------------------------------------
+const STDIO_SIDES = new Set(["stdin", "stdout", "stdio"]);
+const STDIO_METHOD_RE = /^(?:MCP|ACP|JSON|CODEX|CLAUDE|RPC|NOTIFY)\b/i;
+const HTTP_METHOD_RE = /^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE|CONNECT)$/i;
+function isStdioEvent(e){
+  if (!e || e.ev === "ws_frame") return false;
+  const side = typeof e.side === "string" ? e.side.toLowerCase() : "";
+  if (STDIO_SIDES.has(side)) return true;
+  if (typeof e.method === "string" && STDIO_METHOD_RE.test(e.method.trim())) return true;
+  if (side === "client"){
+    const method = typeof e.method === "string" ? e.method.trim().toUpperCase() : "";
+    const hasHttpMethod = HTTP_METHOD_RE.test(method);
+    const hasHttpPath = typeof e.path === "string" && (
+      e.path.startsWith("/") ||
+      /^https?:\/\//i.test(e.path) ||
+      (method === "OPTIONS" && e.path === "*") ||
+      (method === "CONNECT" && /^[^/\s]+:\d+$/.test(e.path))
+    );
+    return !(hasHttpMethod && hasHttpPath);
+  }
+  return false;
+}
+function isStdioExchange(x){
+  if (!x) return false;
+  if (isStdioEvent(x.req)) return true;
+  const resps = x.responses ? Object.values(x.responses) : [];
+  if (resps.some(r => isStdioEvent(r))) return true;
+  if (!x.req && resps.length && resps.every(r => r.side === "server" && (!r.headers || !Object.keys(r.headers).length))) return true;
+  return false;
+}
+function isJsonRpcError(resp){
+  if (!resp || typeof resp.body !== "string") return false;
+  const obj = requestJsonRpc(resp.body);
+  if (!obj) return false;
+  if (obj.error !== undefined && obj.error !== null) return true;
+  if (obj.is_error === true) return true;
+  if (obj.response && (obj.response.error !== undefined || obj.response.subtype === "error")) return true;
+  return false;
+}
+
+// ---- JSON syntax highlighting ---------------------------------------------
+// Match tokens on the raw string first and HTML-escape every piece so quotes
+// stay intact for string matching and apostrophes never become &#39; numbers.
+function hljson(text){
+  const raw = String(text);
+  const re = /("(?:[^"\\]|\\.)*")(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+  let out = "";
+  let last = 0;
+  let match;
+  while ((match = re.exec(raw)) !== null){
+    out += esc(raw.slice(last, match.index));
+    const [token, str, colon, bool] = match;
+    if (str) out += colon ? `<span class="jk">${esc(str)}</span>${esc(colon)}` : `<span class="js">${esc(str)}</span>`;
+    else if (bool) out += `<span class="jb">${esc(bool)}</span>`;
+    else out += `<span class="jn">${esc(token)}</span>`;
+    last = re.lastIndex;
+  }
+  out += esc(raw.slice(last));
+  return out;
+}
+function formatBody(body){
+  if (!body) return { text: "(no body)", isJson: false, parseError: "" };
+  const raw = String(body);
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("{") && !trimmed.startsWith("["))
+    return { text: raw, isJson: false, parseError: "" };
+  try {
+    return { text: JSON.stringify(JSON.parse(trimmed), null, 2), isJson: true, parseError: "" };
+  } catch (error) {
+    return {
+      text: raw,
+      isJson: false,
+      parseError: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+function renderBodyHtml(body){
+  const formatted = formatBody(body);
+  if (formatted.isJson) return hljson(formatted.text);
+  const note = formatted.parseError
+    ? `<span class="dl">[non-JSON body: ${esc(formatted.parseError)}]</span>\n`
+    : "";
+  return note + esc(formatted.text);
+}
+
+// ---- protocol decoders: H2, WebSocket, GraphQL, gRPC/Protobuf --------------
+const MAX_UI_WS_FRAMES = 4096;
+const MAX_GQL_FIELDS = 64;
+const MAX_PB_FIELDS = 256;
+const MAX_PB_DEPTH = 6;
+const GRPC_STATUS_NAMES = {
+  "0": "OK", "1": "CANCELLED", "2": "UNKNOWN", "3": "INVALID_ARGUMENT",
+  "4": "DEADLINE_EXCEEDED", "5": "NOT_FOUND", "6": "ALREADY_EXISTS",
+  "7": "PERMISSION_DENIED", "8": "RESOURCE_EXHAUSTED", "9": "FAILED_PRECONDITION",
+  "10": "ABORTED", "11": "OUT_OF_RANGE", "12": "UNIMPLEMENTED",
+  "13": "INTERNAL", "14": "UNAVAILABLE", "15": "DATA_LOSS", "16": "UNAUTHENTICATED",
+};
+
+function primaryResponse(x){
+  if (!x || !x.responses) return null;
+  return x.responses.upstream || x.responses.server || x.responses.b || x.responses.a || x.responses.client || null;
+}
+
+function isHttp2Exchange(req, resp){
+  return Boolean((req && req.http_version === "HTTP/2.0") || (resp && resp.http_version === "HTTP/2.0"));
+}
+
+function isWsExchange(x){
+  if (!x) return false;
+  if (Array.isArray(x.wsFrames) && x.wsFrames.length > 0) return true;
+  const resp = primaryResponse(x);
+  if (resp && resp.status === 101) return true;
+  return Boolean(x.req && lookupHeader(x.req.headers, "upgrade").toLowerCase() === "websocket");
+}
+
+function isGrpcContentType(ct){
+  return String(ct || "").split(";")[0].trim().toLowerCase().startsWith("application/grpc");
+}
+
+function isGrpcExchange(req, resp){
+  return Boolean(
+    (req && isGrpcContentType(lookupHeader(req.headers, "content-type"))) ||
+    (resp && isGrpcContentType(lookupHeader(resp.headers, "content-type")))
+  );
+}
+
+function lookupRawOrMapHeader(ev, name){
+  if (!ev) return "";
+  const want = String(name).toLowerCase();
+  if (Array.isArray(ev.raw_headers)){
+    for (let i = ev.raw_headers.length - 1; i >= 0; i--){
+      const pair = ev.raw_headers[i];
+      if (Array.isArray(pair) && pair.length >= 2 && String(pair[0]).toLowerCase() === want)
+        return String(pair[1]);
+    }
+  }
+  return lookupHeader(ev.headers, name);
+}
+
+function extractGrpcStatus(resp){
+  if (!resp) return null;
+  const code = lookupRawOrMapHeader(resp, "grpc-status");
+  if (!code) return null;
+  const message = lookupRawOrMapHeader(resp, "grpc-message");
+  const label = GRPC_STATUS_NAMES[code] || "STATUS";
+  return { code, label, message, ok: code === "0" };
+}
+
+function scanGraphqlRootFields(query){
+  const src = String(query || "");
+  const fields = [];
+  let depth = 0;
+  let parenDepth = 0;
+  let inString = false;
+  let inComment = false;
+  let expectField = false;
+  let seenOpen = false;
+  for (let i = 0; i < src.length && fields.length < MAX_GQL_FIELDS; i++){
+    const ch = src[i];
+    if (inComment){
+      if (ch === "\n") inComment = false;
+      continue;
+    }
+    if (inString){
+      if (ch === "\\"){ i++; continue; }
+      if (ch === "\"") inString = false;
+      continue;
+    }
+    if (ch === "#"){ inComment = true; continue; }
+    if (ch === "\""){ inString = true; continue; }
+    if (ch === "("){ parenDepth++; continue; }
+    if (ch === ")"){ if (parenDepth > 0) parenDepth--; continue; }
+    if (parenDepth > 0) continue;
+    if (ch === "{"){
+      depth++;
+      if (depth === 1){ seenOpen = true; expectField = true; }
+      else { expectField = false; }
+      continue;
+    }
+    if (ch === "}"){
+      if (depth > 0) depth--;
+      if (depth === 1) expectField = true;
+      else if (depth === 0 && seenOpen) break;
+      continue;
+    }
+    if (depth === 1 && expectField && /[A-Za-z_]/.test(ch)){
+      let end = i + 1;
+      while (end < src.length && /[A-Za-z0-9_]/.test(src[end])) end++;
+      const token = src.slice(i, end);
+      i = end - 1;
+      let look = end;
+      while (look < src.length && /\s/.test(src[look])) look++;
+      if (src[look] === ":"){
+        // Alias `alias: realField`; keep scanning for the real field name.
+        i = look;
+        continue;
+      }
+      if (token !== "on" && !fields.includes(token)) fields.push(token);
+      expectField = false;
+      continue;
+    }
+    if (depth === 1 && (ch === "\n" || ch === "," || /\s/.test(ch))){
+      if (ch === "\n" || ch === ",") expectField = true;
+    }
+  }
+  return fields;
+}
+
+function jsonValueKind(v){
+  if (v === null) return "null";
+  if (Array.isArray(v)) return "array";
+  return typeof v;
+}
+
+function extractGraphqlInfo(req, resp){
+  if (!req || typeof req.body !== "string" || !req.body.trim()) return null;
+  const ct = lookupHeader(req.headers, "content-type").split(";")[0].trim().toLowerCase();
+  const pathLooksGql = typeof req.path === "string" && req.path.toLowerCase().includes("graphql");
+  let query = "";
+  let opName = "";
+  let variables = [];
+  let parseError = "";
+  if (ct === "application/graphql"){
+    query = req.body.trim();
+  } else {
+    const trimmed = req.body.trim();
+    if (!trimmed.startsWith("{")) return null;
+    try {
+      const obj = JSON.parse(trimmed);
+      if (!obj || typeof obj !== "object" || typeof obj.query !== "string") return null;
+      const q = obj.query.trim();
+      if (!pathLooksGql && !/^(?:query|mutation|subscription)\b|^\s*\{/.test(q)) return null;
+      query = q;
+      if (typeof obj.operationName === "string") opName = obj.operationName;
+      if (obj.variables && typeof obj.variables === "object" && !Array.isArray(obj.variables)){
+        variables = Object.entries(obj.variables).map(([k, v]) => ({ key: k, type: jsonValueKind(v) }));
+      }
+    } catch (error) {
+      if (!pathLooksGql) return null;
+      parseError = error instanceof Error ? error.message : String(error);
+      return { operationType: "unknown", operationName: "", rootFields: [], variables: [], errors: [], parseError };
+    }
+  }
+  const opMatch = query.match(/^\s*(query|mutation|subscription)\b(?:\s+([A-Za-z_][A-Za-z0-9_]*))?/);
+  const operationType = opMatch ? opMatch[1] : "query";
+  if (!opName && opMatch && opMatch[2]) opName = opMatch[2];
+  const rootFields = scanGraphqlRootFields(query);
+  let errors = [];
+  if (resp && typeof resp.body === "string" && resp.body.trim().startsWith("{")){
+    try {
+      const rObj = JSON.parse(resp.body.trim());
+      if (rObj && Array.isArray(rObj.errors)) errors = rObj.errors;
+    } catch (error) {
+      parseError = `response JSON: ${error instanceof Error ? error.message : String(error)}`;
+    }
+  }
+  return { operationType, operationName: opName, rootFields, variables, errors, parseError };
+}
+
+function readPbVarint(bytes, offset){
+  let value = 0n;
+  let shift = 0n;
+  for (let i = 0; i < 10; i++){
+    if (offset + i >= bytes.length) return { ok: false, error: "truncated varint" };
+    const b = bytes[offset + i];
+    value |= BigInt(b & 0x7f) << shift;
+    if ((b & 0x80) === 0) return { ok: true, value, next: offset + i + 1 };
+    shift += 7n;
+  }
+  return { ok: false, error: "varint exceeds 10 bytes" };
+}
+
+function bytesToHex(bytes, maxLen){
+  const cap = Math.min(bytes.length, maxLen);
+  const parts = [];
+  for (let i = 0; i < cap; i++) parts.push(bytes[i].toString(16).padStart(2, "0"));
+  return parts.join(" ") + (bytes.length > cap ? ` …(+${bytes.length - cap}B)` : "");
+}
+
+function tryPrintableUtf8(slice){
+  if (slice.length === 0) return "";
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(slice);
+    for (let i = 0; i < text.length; i++){
+      const c = text.charCodeAt(i);
+      if (c < 0x20 && c !== 0x09 && c !== 0x0a && c !== 0x0d) return null;
+      if (c === 0x7f) return null;
+    }
+    return text;
+  } catch (error) {
+    return { invalidUtf8: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+function decodeProtobufMessage(bytes, depth){
+  const fields = [];
+  let offset = 0;
+  let note = "";
+  for (let count = 0; count < MAX_PB_FIELDS && offset < bytes.length; count++){
+    const tagRes = readPbVarint(bytes, offset);
+    if (!tagRes.ok){ note = tagRes.error; break; }
+    offset = tagRes.next;
+    const wireType = Number(tagRes.value & 7n);
+    const fieldNum = Number(tagRes.value >> 3n);
+    if (fieldNum <= 0){ note = "invalid field number 0"; break; }
+    if (wireType === 0){
+      const valRes = readPbVarint(bytes, offset);
+      if (!valRes.ok){ note = valRes.error; break; }
+      offset = valRes.next;
+      fields.push({ field: fieldNum, wire: "varint", display: valRes.value.toString() });
+    } else if (wireType === 1){
+      if (offset + 8 > bytes.length){ note = "truncated fixed64"; break; }
+      const sub = bytes.slice(offset, offset + 8);
+      let v = 0n;
+      for (let k = 7; k >= 0; k--) v = (v << 8n) | BigInt(sub[k]);
+      offset += 8;
+      fields.push({ field: fieldNum, wire: "fixed64", display: `${v.toString()} (0x${bytesToHex(sub, 8)})` });
+    } else if (wireType === 2){
+      const lenRes = readPbVarint(bytes, offset);
+      if (!lenRes.ok){ note = lenRes.error; break; }
+      const lenNum = Number(lenRes.value);
+      offset = lenRes.next;
+      if (!Number.isSafeInteger(lenNum) || lenNum < 0 || offset + lenNum > bytes.length){
+        note = "truncated length-delimited field";
+        break;
+      }
+      const sub = bytes.slice(offset, offset + lenNum);
+      offset += lenNum;
+      const utf8 = tryPrintableUtf8(sub);
+      let nested = null;
+      if (depth < MAX_PB_DEPTH && sub.length >= 2 && (typeof utf8 !== "string" || sub[0] < 0x20)){
+        const attempt = decodeProtobufMessage(sub, depth + 1);
+        if (!attempt.note && attempt.fields.length > 0 && attempt.consumed === sub.length) nested = attempt.fields;
+      }
+      if (nested){
+        fields.push({ field: fieldNum, wire: "message", display: `${sub.length} B`, children: nested });
+      } else if (typeof utf8 === "string"){
+        fields.push({ field: fieldNum, wire: "string", display: JSON.stringify(utf8) });
+      } else {
+        fields.push({ field: fieldNum, wire: "bytes", display: `${sub.length} B [${bytesToHex(sub, 24)}]` });
+      }
+    } else if (wireType === 5){
+      if (offset + 4 > bytes.length){ note = "truncated fixed32"; break; }
+      const sub = bytes.slice(offset, offset + 4);
+      const v = (sub[0] | (sub[1] << 8) | (sub[2] << 16) | (sub[3] << 24)) >>> 0;
+      offset += 4;
+      fields.push({ field: fieldNum, wire: "fixed32", display: `${v} (0x${bytesToHex(sub, 4)})` });
+    } else {
+      note = `unsupported wire type ${wireType}`;
+      break;
+    }
+  }
+  return { fields, note, consumed: offset };
+}
+
+function formatPbTree(fields, indent){
+  const lines = [];
+  for (const f of fields){
+    lines.push(`${indent}#${f.field} (${f.wire}): ${f.display}`);
+    if (f.children && f.children.length) lines.push(formatPbTree(f.children, indent + "  "));
+  }
+  return lines.join("\n");
+}
+
+function decodeGrpcPayload(bodyBase64){
+  if (typeof bodyBase64 !== "string" || !bodyBase64) return { ok: false, error: "no base64 payload captured" };
+  let bin;
+  try {
+    bin = atob(bodyBase64);
+  } catch (error) {
+    return { ok: false, error: `invalid base64: ${error instanceof Error ? error.message : String(error)}` };
+  }
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  if (bytes.length < 5) return { ok: false, error: `gRPC frame shorter than 5-byte header (${bytes.length} B)` };
+  const compressed = bytes[0];
+  const frameLen = (bytes[1] * 16777216) + ((bytes[2] << 16) | (bytes[3] << 8) | bytes[4]);
+  const available = bytes.slice(5, Math.min(bytes.length, 5 + frameLen));
+  const truncated = bytes.length < 5 + frameLen;
+  if (compressed !== 0){
+    return {
+      ok: true, compressed, frameLen, truncated,
+      text: `compressed=${compressed}, length=${frameLen} B (compressed payload preview: ${bytesToHex(available, 32)})`,
+    };
+  }
+  const decoded = decodeProtobufMessage(available, 0);
+  let text = decoded.fields.length ? formatPbTree(decoded.fields, "") : "(empty message)";
+  if (decoded.note) text += `\n[note: ${decoded.note}]`;
+  if (truncated) text += `\n[captured ${available.length} of ${frameLen} frame bytes]`;
+  return { ok: true, compressed, frameLen, truncated, text };
+}
+
+// ---- ingest ----------------------------------------------------------------
+// The log routes serve capture bytes verbatim, on purpose: the capture is
+// byte-faithful evidence and the server does not rewrite it. So this is the
+// boundary that validates. A capture can come from anywhere, and a crafted
+// row can carry a string where the schema promises a number — which would
+// otherwise reach innerHTML through an attribute.
+let malformedRows = 0;
+let lastMalformedError = "";
+// Finite number, or null. Rejects "1 onmouseover=…", NaN, Infinity, "", [].
+function numField(v){
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (typeof v === "string" && v.trim() !== ""){
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+// Coerce the identity and timing fields the renderer interpolates. A row that
+// cannot supply a usable identity is counted and dropped rather than drawn.
+function validateEvent(e){
+  if (typeof e !== "object" || e === null || Array.isArray(e)) return null;
+  const seq = numField(e.seq);
+  if (seq === null) return null;
+  e.seq = seq;
+  if (e.id !== undefined){
+    const id = numField(e.id);
+    if (id === null) return null;
+    e.id = id;
+  }
+  if (e.status !== undefined){
+    const status = numField(e.status);
+    if (status === null) return null;
+    e.status = status;
+  }
+  for (const key of ["t", "ms", "frame_index", "len", "close_code"]){
+    if (e[key] !== undefined && !(key === "close_code" && e[key] === null)){
+      const n = numField(e[key]);
+      if (n === null) return null;
+      e[key] = n;
+    }
+  }
+  return e;
+}
+function ingest(line){
+  let e;
+  try {
+    e = JSON.parse(line);
+  } catch (error) {
+    malformedRows++;
+    lastMalformedError = error instanceof Error ? error.message : String(error);
+    scheduleRender();
+    return;
+  }
+  e = validateEvent(e);
+  if (!e){ malformedRows++; scheduleRender(); return; }
+  events.push(e);
+  if (e.id !== undefined){
+    if (!exchanges[e.id]) { exchanges[e.id] = { responses: {}, wsFrames: [], diags: [] }; order.push(String(e.id)); }
+    const x = exchanges[e.id];
+    if (e.ev === "request") x.req = e;
+    if (e.ev === "response") x.responses[e.side] = e;
+    if (e.ev === "verdict") x.verdict = e;
+    if (e.ev === "ws_frame" && x.wsFrames.length < MAX_UI_WS_FRAMES) x.wsFrames.push(e);
+    // The current exchange's request-arrival diagnostics fire now and are
+    // sticky: a request that violated the contract stays a violation even if
+    // a later exchange satisfies it. The one exception is the unverified-action
+    // rule, which clears once a get_screen follows; that
+    // edge is handled below by re-linting the immediately preceding exchange
+    // when a get_screen request arrives.
+    const currentIdx = order.indexOf(String(e.id));
+    exchanges[String(e.id)].diags = lint(x, currentIdx);
+    if (e.ev === "request") {
+      const frame = requestJsonRpc(e.body);
+      const isGetScreen = !!frame && (frame.method === "get_screen" ||
+        (frame.method === "tools/call" && frame.params && frame.params.name === "get_screen"));
+      if (isGetScreen && currentIdx > 0) {
+        const prevId = order[currentIdx - 1];
+        exchanges[prevId].diags = lint(exchanges[prevId], currentIdx - 1);
+      }
+    }
+  }
+  appendRow(e);
+  if (e.ev === "ws_frame" && e.id !== undefined && screen === "traffic" && selected === String(e.id)){
+    showDetail();
+  }
+  scheduleRender();
+}
+function ingestReport(name, report){
+  if (typeof report !== "object" || report === null) throw new Error("report is not a JSON object");
+  const obs = Array.isArray(report.observations) ? report.observations : [];
+  for (const o of obs) if (typeof o === "object" && o !== null) observations.push(o);
+  for (const d of (Array.isArray(report.diagnostics) ? report.diagnostics : []))
+    if (typeof d === "object" && d !== null) pluginDiags.push(d);
+  reports.push({
+    name,
+    plugin: report.plugin || null,
+    receipt: report.receipt || null,
+    policy: Array.isArray(report.policy) ? report.policy : [],
+    stderr: Array.isArray(report.stderr) ? report.stderr : [],
+    outcome: report.outcome, failure: report.failure || null,
+    source_capture: report.source_capture || null,
+  });
+  scheduleRender();
+}
+
+// ---- derived aggregations --------------------------------------------------
+function span(){
+  let lo = Infinity, hi = 0;
+  for (const e of events){ if (e.t < lo) lo = e.t; if (e.t > hi) hi = e.t; }
+  return events.length ? Math.max(0, hi - lo) : 0;
+}
+function quant(arr, f){ if(!arr.length) return 0; const s=[...arr].sort((x,y)=>x-y); return s[Math.min(s.length-1, Math.floor(f*s.length))]; }
+function sourceStats(){
+  const by = {};
+  for (const x of Object.values(exchanges)){
+    const r = x.responses.upstream || x.responses.server || x.responses.b || x.responses.a;
+    const source = (r && r.side) || (x.req && x.req.side) || "unknown";
+    const s = by[source] = by[source] || { reqs: 0, times: [], httpErrors: 0, rpcErrors: 0, errors: 0, diags: 0 };
+    const stdio = isStdioExchange(x);
+    s.reqs++;
+    if (r){
+      if (!stdio) s.times.push(r.ms);
+      if (stdio){
+        if (isJsonRpcError(r) || r.status >= 400){ s.rpcErrors++; s.errors++; }
+      } else if (r.status >= 400){
+        s.httpErrors++; s.errors++;
+      }
+    }
+    s.diags += x.diags.filter(d=>d.sev!=="info").length;
+  }
+  return by;
+}
+function obsProtocols(){
+  const by = {};
+  for (const o of observations){
+    const p = by[o.protocol || "unknown"] = by[o.protocol || "unknown"] || { n: 0, errors: 0, gaps: 0 };
+    p.n++;
+    if (o.severity === "error" || o.severity === "critical") p.errors++;
+    if (o.evidence && o.evidence.completeness && o.evidence.completeness !== "complete") p.gaps++;
+  }
+  return by;
+}
+function gapSignals(){
+  const gaps = [];
+  for (const o of observations)
+    if (o.evidence && o.evidence.completeness && o.evidence.completeness !== "complete")
+      gaps.push({ kind: "observation", ref: o.id, detail: `${o.protocol||"?"}: evidence ${o.evidence.completeness}` });
+  for (const e of events)
+    if (e.ev === "note" && /gap|oversized|evicted|unpaired|killed|non-UTF-8/i.test(e.text||""))
+      gaps.push({ kind: "note", ref: `seq ${e.seq}`, detail: e.text });
+  return gaps;
+}
+function conversationSpans(){
+  const spans = {};
+  const add = (key, kindLabel, item) => {
+    const s = spans[key] = spans[key] || { key, kinds: new Set(), items: [], first: Infinity, last: 0, dirs: {}, states: new Set() };
+    s.kinds.add(kindLabel);
+    s.items.push(item);
+    if (item.t !== undefined){ s.first = Math.min(s.first, item.t); s.last = Math.max(s.last, item.t); }
+    if (item.dir) s.dirs[item.dir] = (s.dirs[item.dir]||0)+1;
+    if (item.state) s.states.add(item.state);
+  };
+  for (const o of observations){
+    const c = o.correlation || {};
+    const key = c.conversation_id || c.task_id || c.trace_id || c.request_id;
+    if (!key) continue;
+    let state = null;
+    for (const f of (o.facets||[])) if (f.kind === "conversation") state = `${f.phase||""}/${f.state||""}`;
+    add(key, "observation", { label: `${o.kind||"?"} ${o.summary||""}`, t: o.observed_at_ms, dir: o.direction, state, ref: o.id });
+  }
+  for (const x of Object.values(exchanges)){
+    if (!x.req) continue;
+    const stdio = isStdioExchange(x);
+    add(`exchange ${x.req.id}`, "exchange", { label: `${x.req.method} ${x.req.path}`, t: x.req.t, dir: "client_to_server", ref: `seq ${x.req.seq}`, id: String(x.req.id) });
+    const r = x.responses.upstream || x.responses.server || x.responses.b || x.responses.a;
+    if (r){
+      const respLabel = stdio
+        ? (isJsonRpcError(r) || r.status >= 400 ? "JSON-RPC error" : "JSON-RPC reply")
+        : `HTTP ${r.status}`;
+      add(`exchange ${x.req.id}`, "exchange", { label: respLabel, t: r.t, dir: "server_to_client", ref: `seq ${r.seq}`, id: String(x.req.id) });
+    }
+  }
+  return Object.values(spans).sort((a,b)=>a.first-b.first);
+}
+function topologyActors(){
+  const actors = {};
+  for (const o of observations){
+    for (const f of (o.facets||[])){
+      if (f.kind !== "topology") continue;
+      const a = actors[f.node_id] = actors[f.node_id] || { node: f.node_id, roles: new Set(), states: new Set(), linkMap: new Map(), identity: new Set() };
+      a.roles.add(f.role||"?"); a.states.add(f.state||"?");
+      if (f.peer_id){
+        const mediated = f.mediated_by || null;
+        const key = `${f.peer_id}\0${mediated || ""}`;
+        const existing = a.linkMap.get(key);
+        if (existing) existing.count++;
+        else a.linkMap.set(key, { peer: f.peer_id, mediated_by: mediated, count: 1 });
+      }
+      for (const p of (o.participants||[])) if (p.id === f.node_id && p.identity) a.identity.add(p.identity);
+    }
+  }
+  return Object.values(actors).map(a => ({
+    node: a.node,
+    roles: a.roles,
+    states: a.states,
+    links: [...a.linkMap.values()],
+    identity: a.identity,
+  }));
+}
+function taskFacets(){
+  const tasks = {};
+  for (const o of observations)
+    for (const f of (o.facets||[]))
+      if (f.kind === "task"){
+        const t = tasks[f.task_id] = tasks[f.task_id] || { task: f.task_id, states: new Set(), repos: new Set(), lanes: new Set(), n: 0 };
+        t.states.add(f.state||"?"); t.n++;
+        if (f.repository) t.repos.add(f.repository);
+        if (f.lane) t.lanes.add(f.lane);
+      }
+  return Object.values(tasks);
+}
+function failureRows(){
+  const rows = [];
+  for (const x of Object.values(exchanges)){
+    const r = x.responses.upstream || x.responses.server || x.responses.b || x.responses.a;
+    const stdio = isStdioExchange(x);
+    if (stdio){
+      if (r && (isJsonRpcError(r) || r.status >= 400))
+        rows.push({ pri: 0, sev: "bad", kind: "JSON-RPC error", what: `${x.req?x.req.method+" "+x.req.path:"?"} → error`, ref: { screen: "traffic", sel: String(r.id) } });
+    } else {
+      if (r && r.status >= 500) rows.push({ pri: 0, sev: "bad", kind: "HTTP 5xx", what: `${x.req?x.req.method+" "+x.req.path:"?"} → ${r.status}`, ref: { screen: "traffic", sel: String(r.id) } });
+      else if (r && r.status >= 400) rows.push({ pri: 3, sev: "warn", kind: "HTTP 4xx", what: `${x.req?x.req.method+" "+x.req.path:"?"} → ${r.status}`, ref: { screen: "traffic", sel: String(r.id) } });
+    }
+    if (x.verdict && x.verdict.outcome !== "identical")
+      rows.push({ pri: 0, sev: "bad", kind: "divergence", what: `${x.req?x.req.path:"?"}: ${(x.verdict.reasons||[]).join("; ")}`, ref: { screen: "traffic", sel: String(x.verdict.id) } });
+  }
+  for (const o of observations){
+    if (o.severity === "error" || o.severity === "critical")
+      rows.push({ pri: 1, sev: "bad", kind: `${o.protocol||"plugin"} ${o.kind||""}`, what: o.summary || o.id, ref: null });
+    for (const f of (o.facets||[]))
+      if (f.kind === "failure")
+        rows.push({ pri: 1, sev: f.retryable ? "warn" : "bad", kind: `failure facet (${f.retryable?"retryable":"terminal"})`, what: `${f.code}${f.cause?": "+f.cause:""}`, ref: null });
+  }
+  for (const d of pluginDiags)
+    rows.push({ pri: d.severity === "error" ? 1 : 2, sev: d.severity === "error" ? "bad" : d.severity === "warning" ? "warn" : "info", kind: `plugin diagnostic ${d.code||""}`, what: d.message || "", ref: null });
+  for (const rep of reports)
+    for (const p of rep.policy)
+      rows.push({ pri: /killed/.test(p) ? 1 : 4, sev: /killed/.test(p) ? "bad" : "info", kind: "host policy", what: p, ref: null });
+  for (const e of events)
+    if (e.ev === "note" && /timeout|killed|rejected|failed|unpaired|evicted|oversized/i.test(e.text||""))
+      rows.push({ pri: /timeout|killed/i.test(e.text) ? 1 : 4, sev: /timeout|killed/i.test(e.text) ? "warn" : "info", kind: "capture note", what: e.text, ref: null });
+  for (const g of gapSignals())
+    if (g.kind === "observation") rows.push({ pri: 2, sev: "warn", kind: "evidence gap", what: `${g.ref}: ${g.detail}`, ref: null });
+  return rows.sort((a,b)=>a.pri-b.pri);
+}
+
+// ---- screens ---------------------------------------------------------------
+const SCREENS = ["overview","traffic","conversations","topology","failures","evidence","mcp"];
+function stateBannerHtml(){
+  const parts = [];
+  if (loadState === "error")
+    parts.push(`<div class="state-banner error" role="alert"><span>feed error: ${esc(loadError)} — showing whatever loaded</span> <button type="button" data-retry-feed>Retry</button></div>`);
+  else if (loadState === "loading")
+    parts.push(`<div class="state-banner" role="status">loading capture backlog…</div>`);
+  // A dropped row is a fact about the capture, so say so rather than showing a
+  // clean screen over a file that did not parse or did not type-check.
+  if (malformedRows)
+    parts.push(`<div class="state-banner warn" role="status" id="malformed-note" title="${esc(lastMalformedError)}">${malformedRows} malformed row(s) rejected at ingest — id, seq, status, and timing fields must be finite numbers</div>`);
+  if (assetsError)
+    parts.push(`<div class="state-banner warn" role="status">connector assets ignored: ${esc(assetsError)}</div>`);
+  return parts.join("");
+}
+function filterHintHtml(){
+  if (!filter) return "";
+  return `<div class="state-banner" role="status">Filter “${esc(filter)}” applies to Traffic, Conversations, and Failures; this view shows all loaded records.</div>`;
+}
+function emptyHtml(what){ return `<div class="empty">${esc(what)}</div>`; }
+
+function renderOverview(el){
+  const by = sourceStats();
+  const proto = obsProtocols();
+  const gaps = gapSignals();
+  const ms = span();
+  const totalReq = Object.values(by).reduce((n,s)=>n+s.reqs,0);
+  const allTimes = Object.values(by).flatMap(s=>s.times);
+  const httpErrors = Object.values(by).reduce((n,s)=>n+s.httpErrors,0);
+  const rpcErrors = Object.values(by).reduce((n,s)=>n+s.rpcErrors,0);
+  const errors = httpErrors + rpcErrors;
+  const errorSub = (httpErrors && rpcErrors)
+    ? `${httpErrors} HTTP ≥ 400 · ${plural(rpcErrors, "JSON-RPC error", "JSON-RPC errors")}`
+    : (rpcErrors ? "JSON-RPC errors" : "HTTP ≥ 400 responses");
+  const throughputBig = ms >= 100 ? (totalReq/(ms/1000)).toFixed(1) : "—";
+  const throughputSub = ms >= 100 ? "exchanges / s (capture span)" : "span < 0.1 s";
+  const latencyBig = allTimes.length ? `${quant(allTimes,.5).toFixed(1)} ms` : "—";
+  const latencySub = allTimes.length ? `median · p95 ${quant(allTimes,.95).toFixed(1)} ms` : "no HTTP latency samples";
+  const cards = [
+    `<div class="card"><h3>events</h3><div class="big">${events.length}</div><div class="sub">${plural(totalReq,"exchange","exchanges")} over ${(ms/1000).toFixed(1)} s</div></div>`,
+    `<div class="card"><h3>throughput</h3><div class="big">${throughputBig}</div><div class="sub">${throughputSub}</div></div>`,
+    `<div class="card"><h3>latency</h3><div class="big">${latencyBig}</div><div class="sub">${latencySub}</div></div>`,
+    `<div class="card ${errors? "bad":"ok"}"><h3>errors</h3><div class="big">${errors}</div><div class="sub">${errorSub}</div></div>`,
+    `<div class="card ${gaps.length? "warn":"ok"}"><h3>gap signals</h3><div class="big">${gaps.length}</div><div class="sub">evidence gaps + capture notes</div></div>`,
+    `<div class="card"><h3>observations</h3><div class="big">${observations.length}</div><div class="sub">${plural(reports.length,"plugin report","plugin reports")} imported</div></div>`,
+  ].join("");
+  const srcRows = Object.entries(by).map(([source,s]) =>
+    `<tr><td>${esc(source)}</td><td class="num">${s.reqs}</td><td class="num">${s.times.length?quant(s.times,.5).toFixed(1):"—"}</td><td class="num">${s.times.length?quant(s.times,.95).toFixed(1):"—"}</td><td class="num ${s.errors?"sev-bad":""}">${s.errors}</td><td class="num ${s.diags?"sev-warn":""}">${s.diags}</td></tr>`).join("");
+  const protoRows = Object.entries(proto).map(([p,s]) =>
+    `<tr><td>${esc(p)}</td><td class="num">${s.n}</td><td class="num ${s.errors?"sev-bad":""}">${s.errors}</td><td class="num ${s.gaps?"sev-warn":""}">${s.gaps}</td></tr>`).join("");
+  el.innerHTML = stateBannerHtml() + filterHintHtml() + `<div class="cards">${cards}</div>` +
+    `<h2>capture sources</h2><div class="tablewrap"><table><thead><tr><th>source</th><th class="num">exchanges</th><th class="num">med ms</th><th class="num">p95 ms</th><th class="num">errors</th><th class="num">diags</th></tr></thead><tbody>${srcRows || `<tr><td colspan="6">${events.length?"no paired exchanges":"no traffic yet"}</td></tr>`}</tbody></table></div>` +
+    `<h2>observed protocols (from plugin observations)</h2><div class="tablewrap"><table><thead><tr><th>protocol</th><th class="num">observations</th><th class="num">errors</th><th class="num">gaps</th></tr></thead><tbody>${protoRows || `<tr><td colspan="4">no observations imported — use Evidence → import report</td></tr>`}</tbody></table></div>`;
+}
+
+function renderConversations(el){
+  const spans = conversationSpans().filter(s => {
+    if (!filter) return true;
+    const lower = filter.toLowerCase();
+    if (s.key.toLowerCase().includes(lower) || s.items.some(i => String(i.label).toLowerCase().includes(lower))) return true;
+    return s.items.some(i => i.id !== undefined && exchanges[i.id] && exchangeMatchesFilter(exchanges[i.id]));
+  });
+  if (!spans.length){ el.innerHTML = stateBannerHtml() + emptyHtml(filter ? "no conversations match the filter" : "no correlated spans yet — traffic pairs and imported observation correlations appear here"); return; }
+  el.innerHTML = stateBannerHtml() + `<div class="tablewrap"><table><thead><tr><th>correlation</th><th>kinds</th><th class="num">items</th><th>direction mix</th><th>lifecycle</th><th class="num">span ms</th></tr></thead><tbody>` +
+    spans.map((s,i) => {
+      const dirs = Object.entries(s.dirs).map(([d,n])=>`${esc(d.replace(/_to_/g,"→"))}×${n}`).join(" · ");
+      const states = [...s.states].filter(Boolean).map(esc).join(", ") || "—";
+      const width = s.last>s.first ? (s.last-s.first) : 0;
+      return `<tr class="rowlink" data-conv="${i}" tabindex="0" role="button" aria-expanded="false"><td>${esc(s.key)}</td><td>${[...s.kinds].map(esc).join("+")}</td><td class="num">${s.items.length}</td><td>${dirs||"—"}</td><td>${states}</td><td class="num">${width}</td></tr>` +
+        `<tr hidden data-convbody="${i}"><td colspan="6">${s.items.map(it=>`<div class="dl">${it.t!==undefined?`<span class="badge muted">t+${esc(it.t)}</span> `:""}${it.dir?`<span class="badge">${esc(it.dir.replace(/_to_/g,"→"))}</span> `:""}${esc(it.label)} <span class="badge muted">${esc(it.ref||"")}</span>${it.id?` <button data-goto="${esc(it.id)}">open in traffic</button>`:""}</div>`).join("")}</td></tr>`;
+    }).join("") + `</tbody></table></div>`;
+  el.querySelectorAll("tr[data-conv]").forEach(tr => {
+    const open = () => {
+      const body = el.querySelector(`tr[data-convbody="${tr.dataset.conv}"]`);
+      body.hidden = !body.hidden;
+      tr.setAttribute("aria-expanded", String(!body.hidden));
+    };
+    tr.addEventListener("click", open);
+    tr.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " "){ ev.preventDefault(); open(); } });
+  });
+  el.querySelectorAll("button[data-goto]").forEach(b => b.addEventListener("click", ev => { ev.stopPropagation(); gotoScreen("traffic", { sel: b.dataset.goto }); }));
+}
+
+function renderTopology(el){
+  const actors = topologyActors();
+  const tasks = taskFacets();
+  const actorRows = actors.map(a => {
+    const links = a.links.map(l => {
+      const repeat = l.count > 1 ? ` <span class="badge muted">×${l.count}</span>` : "";
+      return l.mediated_by
+        ? `${esc(l.peer)} <span class="badge ok">via coordinator ${esc(l.mediated_by)}</span>${repeat}`
+        : `${esc(l.peer)} <span class="badge warn">claimed link — no coordinator mediation recorded</span>${repeat}`;
+    }).join("<br>");
+    const identity = [...a.identity].map(i => `<span class="badge ${i==="verified"?"ok":"warn"}">${esc(i)}</span>`).join(" ") || `<span class="badge muted">unstated</span>`;
+    return `<tr><td>${esc(a.node)}</td><td>${[...a.roles].map(esc).join(", ")}</td><td>${[...a.states].map(esc).join(", ")}</td><td>${identity}</td><td>${links||"—"}</td></tr>`;
+  }).join("");
+  const taskRows = tasks.map(t =>
+    `<tr><td>${esc(t.task)}</td><td>${[...t.states].map(esc).join(" → ")}</td><td>${[...t.repos].map(esc).join(", ")||"—"}</td><td>${[...t.lanes].map(esc).join(", ")||"—"}</td><td class="num">${t.n}</td></tr>`).join("");
+  el.innerHTML = stateBannerHtml() + filterHintHtml() +
+    `<h2>actors (from topology facets — relationships are coordinator-mediated or explicitly marked as claimed; nothing here implies unsupervised peer pairing)</h2>` +
+    `<div class="tablewrap"><table><thead><tr><th>node</th><th>roles</th><th>states</th><th>identity</th><th>relationships</th></tr></thead><tbody>${actorRows || `<tr><td colspan="5">no topology facets imported</td></tr>`}</tbody></table></div>` +
+    `<h2>tasks (from task facets)</h2><div class="tablewrap"><table><thead><tr><th>task</th><th>states</th><th>repository</th><th>lane</th><th class="num">facets</th></tr></thead><tbody>${taskRows || `<tr><td colspan="5">no task facets imported</td></tr>`}</tbody></table></div>`;
+}
+
+function renderFailures(el){
+  const rows = failureRows().filter(r => {
+    if (!filter) return true;
+    const lower = filter.toLowerCase();
+    if (r.what.toLowerCase().includes(lower) || r.kind.toLowerCase().includes(lower)) return true;
+    if (r.ref && r.ref.sel !== undefined && exchanges[r.ref.sel]) return exchangeMatchesFilter(exchanges[r.ref.sel]);
+    return false;
+  });
+  if (!rows.length){ el.innerHTML = stateBannerHtml() + emptyHtml(filter ? "no failures match the filter" : "no failures — errors, timeouts, gaps, policy kills, and plugin diagnostics appear here, highest priority first"); return; }
+  el.innerHTML = stateBannerHtml() + `<div class="tablewrap"><table><thead><tr><th>severity</th><th>kind</th><th>what</th><th>link</th></tr></thead><tbody>` +
+    rows.map(r => `<tr><td class="sev-${r.sev}">${esc(sevLabel(r.sev))}</td><td>${esc(r.kind)}</td><td>${esc(r.what)}</td><td>${r.ref?`<button data-goto="${esc(r.ref.sel)}">open in traffic</button>`:"—"}</td></tr>`).join("") +
+    `</tbody></table></div>`;
+  el.querySelectorAll("button[data-goto]").forEach(b => b.addEventListener("click", () => gotoScreen("traffic", { sel: b.dataset.goto })));
+}
+
+function renderEvidence(el){
+  const repBlocks = reports.map((r,i) => {
+    const plugin = r.plugin ? `${esc(r.plugin.name||"?")} <span class="badge muted">${esc((r.plugin.id||"?"))} v${esc(r.plugin.version||"?")}</span>` : `<span class="badge warn">no descriptor (handshake failed)</span>`;
+    const receipt = r.receipt ? `${esc(r.receipt.state)} · frames ${esc(r.receipt.processed_frames)} · observations ${esc(r.receipt.emitted_observations)} · diagnostics ${esc(r.receipt.diagnostics)}${r.receipt.reason?` · ${esc(r.receipt.reason)}`:""}` : "no lifecycle receipt";
+    return `<div class="card"><h3>report ${i+1}: ${esc(r.name)}</h3>` +
+      `<div class="dl">plugin: ${plugin}</div>` +
+      `<div class="dl">outcome: <span class="badge ${r.outcome==="complete"?"ok":"bad"}">${esc(r.outcome||"?")}</span>${r.failure?` — ${esc(r.failure)}`:""}</div>` +
+      `<div class="dl">source capture: ${esc(r.source_capture||"—")}</div>` +
+      `<div class="dl">receipt: ${receipt}</div>` +
+      (r.policy.length ? `<details class="raw"><summary>${plural(r.policy.length,"policy decision","policy decisions")}</summary><pre>${esc(r.policy.join("\n"))}</pre></details>` : `<div class="dl">no policy decisions recorded</div>`) +
+      `</div>`;
+  }).join("");
+  const evRows = observations.map(o => {
+    const ev = o.evidence || {};
+    return `<tr><td>${esc(o.id||"?")}</td><td>${esc(ev.source||"?")}<br><span class="badge muted">${esc(ev.source_schema||"?")}</span></td><td>${esc(ev.source_id||"—")}</td>` +
+      `<td><span class="badge ${ev.completeness==="complete"?"ok":"warn"}">${esc(ev.completeness||"?")}</span></td>` +
+      `<td><span class="badge ${ev.redaction==="none"?"muted":"warn"}">${esc(ev.redaction||"?")}</span></td>` +
+      `<td>${ev.hash_blake3?`<span class="badge muted" title="${esc(ev.hash_blake3)}">${esc(String(ev.hash_blake3).slice(0,12))}…</span>`:"—"}</td></tr>`;
+  }).join("");
+  el.innerHTML = stateBannerHtml() + filterHintHtml() +
+    `<div class="strip"><label for="importReport">import plugin run report (JSON, data-only — nothing is executed): </label>` +
+    `<input type="file" id="importReport" accept="application/json" aria-label="import plugin run report JSON"> <span id="importState" role="status" class="dl">${esc(importState)}</span></div>` +
+    (repBlocks ? `<div class="report-list">${repBlocks}</div>` : emptyHtml("no reports imported — run `genesis-wiretap plugin run … > report.json` and import it here")) +
+    `<h2>observation provenance (${observations.length})</h2>` +
+    `<div class="tablewrap"><table><thead><tr><th>observation</th><th>source</th><th>source id</th><th>completeness</th><th>redaction</th><th>hash</th></tr></thead><tbody>${evRows || `<tr><td colspan="6">no observations</td></tr>`}</tbody></table></div>` +
+    `<h2>export inputs</h2><div class="dl">HAR and JSON exports in the header operate on the currently loaded events and observations; the JSON export bundles events, observations, and report metadata for downstream evidence tooling.</div>`;
+  const input = el.querySelector("#importReport");
+  input.addEventListener("change", async () => {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    try {
+      ingestReport(file.name, JSON.parse(await file.text()));
+      importState = `imported ${file.name}`;
+    } catch (error) {
+      importState = `import failed: ${error.message} (file left unread beyond parse)`;
+    }
+    renderScreen();
+  });
+}
+
+// ---- 7th screen: MCP 2026 Active Invoker & OAuth Diagnostics ---------------
+// Bearer token stays strictly in JS memory; never written to storage or hash.
+const mcpState = {
+  targetUrl: `${location.origin}/mcp`,
+  protocolVersion: "2025-11-25",
+  sessionId: "",
+  bearerToken: "",
+  activeTab: "tools",
+  busy: false,
+  error: "",
+  inspect: null,
+  oauth: null,
+  invokeResult: null,
+  toolArgs: {},
+  promptArgs: {},
+};
+let mcpRenderVersion = 1;
+
+function bumpMcpView(){
+  mcpRenderVersion++;
+  if (screen === "mcp") renderMcp(document.getElementById("scr-mcp"));
+}
+
+async function invokeMcp(action){
+  mcpState.busy = true;
+  mcpState.error = "";
+  bumpMcpView();
+  const payload = {
+    target_url: mcpState.targetUrl.trim(),
+    protocol_version: mcpState.protocolVersion,
+    action,
+  };
+  if (mcpState.sessionId.trim()) payload.session_id = mcpState.sessionId.trim();
+  if (mcpState.bearerToken) payload.bearer_token = mcpState.bearerToken;
+  try {
+    const res = await fetch("/__wiretap/mcp-invoke", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const raw = await res.text();
+    let data = null;
+    try {
+      data = raw ? JSON.parse(raw) : null;
+    } catch (parseErr) {
+      const reason = parseErr instanceof Error ? parseErr.message : String(parseErr);
+      mcpState.error = `HTTP ${res.status}: invalid JSON response (${reason})`;
+      mcpState.busy = false;
+      bumpMcpView();
+      return;
+    }
+    if (!res.ok){
+      const msg = (data && typeof data.error === "string") ? data.error : raw.slice(0, 240);
+      mcpState.error = `MCP invoke failed: HTTP ${res.status}${msg ? " — " + msg : ""}`;
+      mcpState.busy = false;
+      bumpMcpView();
+      return;
+    }
+    if (data && typeof data.session_id === "string" && data.session_id){
+      mcpState.sessionId = data.session_id;
+    }
+    if (data && typeof data.protocol_version === "string" && data.protocol_version){
+      if (["2026-07-28", "2025-11-25", "2025-06-18"].includes(data.protocol_version)){
+        mcpState.protocolVersion = data.protocol_version;
+      }
+    }
+    if (action.type === "inspect"){
+      if (data && data.ok) mcpState.inspect = data.result || {};
+      else mcpState.error = (data && data.error) ? String(data.error) : "inspect failed";
+    } else if (action.type === "diagnose_oauth"){
+      if (data && data.diagnostics) mcpState.oauth = data.diagnostics;
+      else if (data && data.ok) mcpState.oauth = data.result || null;
+      else mcpState.error = (data && data.error) ? String(data.error) : "OAuth diagnostics failed";
+    } else {
+      mcpState.invokeResult = data;
+      if (data && !data.ok && data.error) mcpState.error = String(data.error);
+    }
+  } catch (error) {
+    mcpState.error = `MCP invoke request failed: ${error instanceof Error ? error.message : String(error)}`;
+  }
+  mcpState.busy = false;
+  bumpMcpView();
+}
+
+function oauthBadgeClass(status){
+  if (status === "pass") return "ok";
+  if (status === "warn") return "warn";
+  if (status === "fail") return "bad";
+  return "muted";
+}
+
+function renderMcpOauthHtml(oauth){
+  if (!oauth) return "";
+  const checks = Array.isArray(oauth.checks) ? oauth.checks : [];
+  const checkRows = checks.map(c =>
+    `<tr><td>${esc(c.id || "?")}</td><td><span class="badge ${oauthBadgeClass(c.status)}">${esc(c.status || "info")}</span></td><td>${esc(c.detail || "")}</td></tr>`
+  ).join("");
+  const pkceText = oauth.pkce_s256 === true ? "S256" : (oauth.pkce_s256 === false ? "missing" : "unknown");
+  const pkceCls = oauth.pkce_s256 === true ? "ok" : (oauth.pkce_s256 === false ? "bad" : "muted");
+  const cimdText = oauth.cimd_supported === true ? "supported" : (oauth.cimd_supported === false ? "disabled" : "unadvertised");
+  return `<h2>OAuth 2.1 &amp; Session Diagnostics</h2>` +
+    `<div class="cards">` +
+    `<div class="card"><h3>probe status</h3><div class="big">${esc(oauth.status ?? "—")}</div><div class="sub">${esc(oauth.negotiated_protocol || "unnegotiated")}</div></div>` +
+    `<div class="card"><h3>session header</h3><div class="big">${oauth.session_id_issued ? "Issued" : "None"}</div><div class="sub">Mcp-Session-Id</div></div>` +
+    `<div class="card"><h3>PKCE</h3><div class="big"><span class="badge ${pkceCls}">${esc(pkceText)}</span></div><div class="sub">DCR: ${esc(oauth.dcr_endpoint || "none")} · CIMD: ${esc(cimdText)}</div></div>` +
+    `</div>` +
+    (oauth.www_authenticate ? `<div class="dl">WWW-Authenticate: <code>${esc(oauth.www_authenticate)}</code></div>` : "") +
+    (oauth.resource_metadata_url ? `<div class="dl">RFC 9728 metadata URL: <code>${esc(oauth.resource_metadata_url)}</code></div>` : "") +
+    `<div class="tablewrap" style="margin-top:8px"><table><thead><tr><th>check</th><th>status</th><th>detail</th></tr></thead><tbody>${checkRows || `<tr><td colspan="3">no checks</td></tr>`}</tbody></table></div>`;
+}
+
+function renderMcpTabsHtml(inspect){
+  const tools = inspect && Array.isArray(inspect.tools) ? inspect.tools : [];
+  const resources = inspect && Array.isArray(inspect.resources) ? inspect.resources : [];
+  const prompts = inspect && Array.isArray(inspect.prompts) ? inspect.prompts : [];
+  const tabBtns = `<div class="mcp-tabs" role="tablist">` +
+    `<button type="button" data-mcp-tab="tools" class="${mcpState.activeTab === "tools" ? "active" : ""}" aria-pressed="${mcpState.activeTab === "tools"}">Tools (${tools.length})</button>` +
+    `<button type="button" data-mcp-tab="resources" class="${mcpState.activeTab === "resources" ? "active" : ""}" aria-pressed="${mcpState.activeTab === "resources"}">Resources (${resources.length})</button>` +
+    `<button type="button" data-mcp-tab="prompts" class="${mcpState.activeTab === "prompts" ? "active" : ""}" aria-pressed="${mcpState.activeTab === "prompts"}">Prompts (${prompts.length})</button>` +
+    `</div>`;
+  if (!inspect){
+    return tabBtns + emptyHtml("Click “Inspect Server” to negotiate MCP 2026 capabilities and list tools, resources, and prompts.");
+  }
+  if (mcpState.activeTab === "tools"){
+    if (!tools.length) return tabBtns + emptyHtml("Server advertised no tools.");
+    return tabBtns + `<div class="mcp-grid">` + tools.map((t, i) => {
+      const name = String(t.name || "");
+      const savedArgs = mcpState.toolArgs[name] !== undefined ? mcpState.toolArgs[name] : "{}";
+      const schemaHtml = t.inputSchema ? `<details class="raw"><summary>inputSchema</summary><pre>${hljson(JSON.stringify(t.inputSchema, null, 2))}</pre></details>` : "";
+      return `<div class="card"><h3>tool: ${esc(name)}</h3>` +
+        (t.description ? `<div class="dl">${esc(t.description)}</div>` : "") +
+        schemaHtml +
+        `<textarea class="mcp-args" data-tool-args="${esc(name)}" aria-label="JSON arguments for ${esc(name)}">${esc(savedArgs)}</textarea>` +
+        `<button type="button" data-call-tool="${esc(name)}" data-tool-idx="${i}"${mcpState.busy ? " disabled" : ""}>Call Tool</button>` +
+        `</div>`;
+    }).join("") + `</div>`;
+  }
+  if (mcpState.activeTab === "resources"){
+    if (!resources.length) return tabBtns + emptyHtml("Server advertised no resources.");
+    return tabBtns + `<div class="tablewrap"><table><thead><tr><th>uri</th><th>name</th><th>mime</th><th>action</th></tr></thead><tbody>` +
+      resources.map(r =>
+        `<tr><td><code>${esc(r.uri || "")}</code></td><td>${esc(r.name || "—")}</td><td>${esc(r.mimeType || "—")}</td>` +
+        `<td><button type="button" data-read-resource="${esc(r.uri || "")}"${mcpState.busy ? " disabled" : ""}>Read Resource</button></td></tr>`
+      ).join("") + `</tbody></table></div>`;
+  }
+  if (!prompts.length) return tabBtns + emptyHtml("Server advertised no prompts.");
+  return tabBtns + `<div class="mcp-grid">` + prompts.map(p => {
+    const name = String(p.name || "");
+    const savedArgs = mcpState.promptArgs[name] !== undefined ? mcpState.promptArgs[name] : "{}";
+    return `<div class="card"><h3>prompt: ${esc(name)}</h3>` +
+      (p.description ? `<div class="dl">${esc(p.description)}</div>` : "") +
+      `<textarea class="mcp-args" data-prompt-args="${esc(name)}" aria-label="JSON arguments for prompt ${esc(name)}">${esc(savedArgs)}</textarea>` +
+      `<button type="button" data-get-prompt="${esc(name)}"${mcpState.busy ? " disabled" : ""}>Get Prompt</button>` +
+      `</div>`;
+  }).join("") + `</div>`;
+}
+
+function renderMcp(el){
+  if (!el) return;
+  if (el.dataset.mcpVersion === String(mcpRenderVersion)) return;
+  el.dataset.mcpVersion = String(mcpRenderVersion);
+
+  const errBanner = mcpState.error
+    ? `<div class="state-banner error" role="alert">${esc(mcpState.error)}</div>`
+    : "";
+  const busyBanner = mcpState.busy
+    ? `<div class="state-banner" role="status">Running MCP 2026 probe…</div>`
+    : "";
+  const inspectSummary = mcpState.inspect ? (() => {
+    const info = mcpState.inspect.serverInfo || {};
+    return `<div class="cards">` +
+      `<div class="card ok"><h3>server</h3><div class="big">${esc(info.name || "MCP server")}</div><div class="sub">v${esc(info.version || "?")} · ${esc(mcpState.inspect.protocolVersion || mcpState.protocolVersion)}</div></div>` +
+      `<div class="card"><h3>session</h3><div class="big">${esc(mcpState.inspect.sessionId ? "Active" : "Stateless")}</div><div class="sub">${esc(mcpState.inspect.sessionId || "no Mcp-Session-Id")}</div></div>` +
+      `</div>`;
+  })() : "";
+  const invokePanel = mcpState.invokeResult ? (() => {
+    const r = mcpState.invokeResult;
+    const ms = typeof r.elapsed_ms === "number" && Number.isFinite(r.elapsed_ms) ? `${r.elapsed_ms.toFixed(1)} ms` : "—";
+    return `<h2>Last Invocation Result</h2>` +
+      `<div class="proto-head"><span class="badge ${r.ok ? "ok" : "bad"}">${r.ok ? "OK" : "ERROR"}</span> ` +
+      `<span class="badge muted">${esc(r.action || "call")}</span> ` +
+      (r.status !== null && r.status !== undefined ? `<span class="badge muted">HTTP ${esc(r.status)}</span> ` : "") +
+      `<span class="dl">${esc(ms)}</span></div>` +
+      `<pre class="mcp-result">${hljson(JSON.stringify(r.result, null, 2))}</pre>`;
+  })() : "";
+
+  el.innerHTML = stateBannerHtml() + errBanner + busyBanner +
+    `<div class="mcp-form">` +
+    `<div class="mcp-field" style="flex:2 1 260px"><label for="mcpTarget">Target MCP URL</label><input type="text" id="mcpTarget" value="${esc(mcpState.targetUrl)}" placeholder="http://127.0.0.1:4096/mcp"></div>` +
+    `<div class="mcp-field" style="flex:0 1 150px"><label for="mcpProto">Protocol Version</label><select id="mcpProto">` +
+      `<option value="2025-11-25"${mcpState.protocolVersion === "2025-11-25" ? " selected" : ""}>2025-11-25</option>` +
+      `<option value="2026-07-28"${mcpState.protocolVersion === "2026-07-28" ? " selected" : ""}>2026-07-28</option>` +
+      `<option value="2025-06-18"${mcpState.protocolVersion === "2025-06-18" ? " selected" : ""}>2025-06-18</option>` +
+    `</select></div>` +
+    `<div class="mcp-field"><label for="mcpSession">Session ID</label><input type="text" id="mcpSession" value="${esc(mcpState.sessionId)}" placeholder="optional Mcp-Session-Id"></div>` +
+    `<div class="mcp-field"><label for="mcpBearer">Bearer Token (in-memory only)</label><input type="password" id="mcpBearer" autocomplete="off" placeholder="never persisted"></div>` +
+    `<div class="mcp-actions">` +
+      `<button type="button" id="mcpInspectBtn"${mcpState.busy ? " disabled" : ""}>Inspect Server</button>` +
+      `<button type="button" id="mcpOauthBtn"${mcpState.busy ? " disabled" : ""}>OAuth &amp; Session Diagnostics</button>` +
+    `</div>` +
+    `</div>` +
+    inspectSummary +
+    renderMcpOauthHtml(mcpState.oauth) +
+    renderMcpTabsHtml(mcpState.inspect) +
+    invokePanel;
+
+  const targetInput = el.querySelector("#mcpTarget");
+  const protoSelect = el.querySelector("#mcpProto");
+  const sessionInput = el.querySelector("#mcpSession");
+  const bearerInput = el.querySelector("#mcpBearer");
+  if (targetInput) targetInput.addEventListener("input", ev => { mcpState.targetUrl = ev.target.value; });
+  if (protoSelect) protoSelect.addEventListener("change", ev => { mcpState.protocolVersion = ev.target.value; });
+  if (sessionInput) sessionInput.addEventListener("input", ev => { mcpState.sessionId = ev.target.value; });
+  if (bearerInput) {
+    bearerInput.value = mcpState.bearerToken;
+    bearerInput.addEventListener("input", ev => { mcpState.bearerToken = ev.target.value; });
+  }
+
+  const inspectBtn = el.querySelector("#mcpInspectBtn");
+  if (inspectBtn) inspectBtn.addEventListener("click", () => invokeMcp({ type: "inspect" }));
+  const oauthBtn = el.querySelector("#mcpOauthBtn");
+  if (oauthBtn) oauthBtn.addEventListener("click", () => invokeMcp({ type: "diagnose_oauth" }));
+
+  el.querySelectorAll("button[data-mcp-tab]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      mcpState.activeTab = btn.dataset.mcpTab;
+      bumpMcpView();
+    });
+  });
+  el.querySelectorAll("textarea[data-tool-args]").forEach(ta => {
+    ta.addEventListener("input", () => { mcpState.toolArgs[ta.dataset.toolArgs] = ta.value; });
+  });
+  el.querySelectorAll("textarea[data-prompt-args]").forEach(ta => {
+    ta.addEventListener("input", () => { mcpState.promptArgs[ta.dataset.promptArgs] = ta.value; });
+  });
+  el.querySelectorAll("button[data-call-tool]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const name = btn.dataset.callTool;
+      const raw = (mcpState.toolArgs[name] || "{}").trim() || "{}";
+      try {
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)){
+          mcpState.error = `Tool arguments for ${name} must be a JSON object`;
+          bumpMcpView();
+          return;
+        }
+        invokeMcp({ type: "call_tool", name, arguments: parsed });
+      } catch (error) {
+        mcpState.error = `Invalid JSON arguments for ${name}: ${error instanceof Error ? error.message : String(error)}`;
+        bumpMcpView();
+      }
+    });
+  });
+  el.querySelectorAll("button[data-read-resource]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      invokeMcp({ type: "read_resource", uri: btn.dataset.readResource });
+    });
+  });
+  el.querySelectorAll("button[data-get-prompt]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const name = btn.dataset.getPrompt;
+      const raw = (mcpState.promptArgs[name] || "{}").trim() || "{}";
+      try {
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)){
+          mcpState.error = `Prompt arguments for ${name} must be a JSON object`;
+          bumpMcpView();
+          return;
+        }
+        invokeMcp({ type: "get_prompt", name, arguments: parsed });
+      } catch (error) {
+        mcpState.error = `Invalid JSON arguments for ${name}: ${error instanceof Error ? error.message : String(error)}`;
+        bumpMcpView();
+      }
+    });
+  });
+}
+
+// ---- structured query filter (parity with inspect/filter_expr.rs) ----------
+const MAX_FILTER_BYTES = 512;
+const MAX_FILTER_TERMS = 32;
+const MAX_GLOB_STEPS = 16777216;
+const FILTER_FIELDS = new Set(["method", "path", "status", "ms", "proto", "protocol", "has", "is", "side", "id", "kind", "ev"]);
+
+function globMatch(pattern, text, caseInsensitive){
+  const rawPat = caseInsensitive ? String(pattern).toLowerCase() : String(pattern);
+  const txt = caseInsensitive ? String(text).toLowerCase() : String(text);
+  let pat = "";
+  let prevStar = false;
+  for (let i = 0; i < rawPat.length; i++){
+    const ch = rawPat[i];
+    if (ch === "*"){
+      if (!prevStar){ pat += "*"; prevStar = true; }
+    } else {
+      pat += ch;
+      prevStar = false;
+    }
+  }
+  let pi = 0, ti = 0, starPi = -1, starTi = 0;
+  const maxSteps = Math.min((pat.length + 1) * (txt.length + 1) + 1, MAX_GLOB_STEPS);
+  for (let step = 0; step < maxSteps && ti < txt.length; step++){
+    if (pi < pat.length && pat[pi] === "*"){
+      starPi = pi;
+      pi++;
+      starTi = ti;
+    } else if (pi < pat.length && pat[pi] === txt[ti]){
+      pi++;
+      ti++;
+    } else if (starPi !== -1){
+      pi = starPi + 1;
+      starTi++;
+      ti = starTi;
+    } else {
+      return false;
+    }
+  }
+  for (let i = 0; i < pat.length && pi < pat.length && pat[pi] === "*"; i++){
+    pi++;
+  }
+  return pi === pat.length && ti === txt.length;
+}
+
+function parseFilterOp(rest){
+  if (rest.startsWith("==")) return { op: "==", len: 2 };
+  if (rest.startsWith("!=")) return { op: "!=", len: 2 };
+  if (rest.startsWith(">=")) return { op: ">=", len: 2 };
+  if (rest.startsWith("<=")) return { op: "<=", len: 2 };
+  if (rest.startsWith(":")) return { op: ":", len: 1 };
+  if (rest.startsWith(">")) return { op: ">", len: 1 };
+  if (rest.startsWith("<")) return { op: "<", len: 1 };
+  return null;
+}
+
+function parseStatusClass(value){
+  if (value.length === 3 && value[0] >= "1" && value[0] <= "5" &&
+      value[1].toLowerCase() === "x" && value[2].toLowerCase() === "x"){
+    return Number(value[0]);
+  }
+  return null;
+}
+
+function parseNonNegInt(value){
+  if (!value || value.length > 20) return null;
+  for (let i = 0; i < value.length; i++){
+    const c = value.charCodeAt(i);
+    if (c < 48 || c > 57) return null;
+  }
+  const n = Number(value);
+  return Number.isSafeInteger(n) ? n : null;
+}
+
+function parseFilterTerm(negated, body, firstQuoteAt, hadQuotes){
+  const fallback = { negated, kind: "text", value: body.toLowerCase() };
+  if (firstQuoteAt === 0) return fallback;
+  const unquotedEnd = firstQuoteAt === -1 ? body.length : firstQuoteAt;
+  const prefix = body.slice(0, unquotedEnd);
+  let fieldLen = 0;
+  for (let i = 0; i < prefix.length; i++){
+    const c = prefix.charCodeAt(i);
+    if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) fieldLen++;
+    else break;
+  }
+  if (fieldLen === 0) return fallback;
+  const field = prefix.slice(0, fieldLen).toLowerCase();
+  if (!FILTER_FIELDS.has(field)) return fallback;
+  const afterField = prefix.slice(fieldLen);
+  if (!afterField) return fallback;
+  const parsedOp = parseFilterOp(afterField);
+  if (!parsedOp) return fallback;
+  const value = body.slice(fieldLen + parsedOp.len);
+  if (value === "" && !hadQuotes) return fallback;
+  const op = parsedOp.op;
+  if (field === "method"){
+    if (op !== ":" && op !== "==" && op !== "!=") return fallback;
+    return { negated, kind: "method", op, value: value.toLowerCase(), isGlob: value.includes("*") };
+  }
+  if (field === "path"){
+    if (op !== ":" && op !== "==" && op !== "!=") return fallback;
+    return { negated, kind: "path", op, value, lower: value.toLowerCase(), isGlob: value.includes("*") };
+  }
+  if (field === "status"){
+    if (op === ":"){
+      const cls = parseStatusClass(value);
+      if (cls !== null) return { negated, kind: "status_class", cls };
+    }
+    const code = parseNonNegInt(value);
+    if (code === null || code > 65535) return fallback;
+    return { negated, kind: "status", op, value: code };
+  }
+  if (field === "ms"){
+    const num = Number(value);
+    if (value.trim() === "" || !Number.isFinite(num)) return fallback;
+    return { negated, kind: "ms", op, value: num };
+  }
+  if (field === "proto" || field === "protocol"){
+    if (op !== ":" && op !== "==" && op !== "!=") return fallback;
+    return { negated, kind: "proto", op, value: value.toLowerCase() };
+  }
+  if (field === "has" || field === "is"){
+    if (op !== ":" && op !== "==" && op !== "!=") return fallback;
+    const v = value.toLowerCase();
+    if (v !== "error" && v !== "stream" && v !== "streamed" && v !== "body" && v !== "verdict") return fallback;
+    return { negated, kind: "has", equal: op !== "!=", flag: v === "stream" ? "streamed" : v };
+  }
+  if (field === "side"){
+    if (op !== ":" && op !== "==" && op !== "!=") return fallback;
+    return { negated, kind: "side", op, value: value.toLowerCase() };
+  }
+  if (field === "id"){
+    const idVal = parseNonNegInt(value);
+    if (idVal === null) return fallback;
+    return { negated, kind: "id", op, value: idVal };
+  }
+  if (field === "kind" || field === "ev"){
+    if (op !== ":" && op !== "==" && op !== "!=") return fallback;
+    return { negated, kind: "kind", op, value: value.toLowerCase() };
+  }
+  return fallback;
+}
+
+function parseFilterExpr(input){
+  const raw = String(input || "").slice(0, MAX_FILTER_BYTES);
+  const terms = [];
+  let idx = 0;
+  for (let iter = 0; iter <= raw.length && idx < raw.length; iter++){
+    while (idx < raw.length && /\s/.test(raw[idx])) idx++;
+    if (idx >= raw.length || terms.length >= MAX_FILTER_TERMS) break;
+    let negated = false;
+    if ((raw[idx] === "-" || raw[idx] === "!") && idx + 1 < raw.length && !/\s/.test(raw[idx + 1])){
+      negated = true;
+      idx++;
+    }
+    let body = "";
+    let inQuotes = false;
+    let firstQuoteAt = -1;
+    let hadQuotes = false;
+    for (let j = idx; j < raw.length && idx < raw.length; j++){
+      const ch = raw[idx];
+      if (inQuotes){
+        if (ch === "\\"){
+          if (idx + 1 < raw.length){ body += raw[idx + 1]; idx += 2; }
+          else idx++;
+        } else if (ch === "\""){
+          inQuotes = false;
+          idx++;
+        } else {
+          body += ch;
+          idx++;
+        }
+      } else if (/\s/.test(ch)){
+        break;
+      } else if (ch === "\""){
+        if (firstQuoteAt === -1) firstQuoteAt = body.length;
+        hadQuotes = true;
+        inQuotes = true;
+        idx++;
+      } else {
+        body += ch;
+        idx++;
+      }
+    }
+    terms.push(parseFilterTerm(negated, body, firstQuoteAt, hadQuotes));
+  }
+  return { terms };
+}
+
+function cmpNumber(op, actual, target){
+  if (op === ":" || op === "==") return actual === target;
+  if (op === "!=") return actual !== target;
+  if (op === ">") return actual > target;
+  if (op === ">=") return actual >= target;
+  if (op === "<") return actual < target;
+  if (op === "<=") return actual <= target;
+  return false;
+}
+
+function protoForMethod(method){
+  if (typeof method !== "string" || !method) return null;
+  const first = method.trim().split(/\s+/)[0];
+  if (first === "MCP") return "mcp";
+  if (first === "ACP") return "acp";
+  if (first === "CODEX") return "codex";
+  if (first === "CLAUDE") return "claude";
+  if (first === "JSON" || first === "RPC" || first === "NOTIFY") return "json";
+  return "http";
+}
+
+function subjectForEvent(e){
+  const x = e && e.id !== undefined ? exchanges[e.id] : null;
+  const req = e && e.ev === "request" ? e : (x && x.req ? x.req : null);
+  const resp = e && e.ev === "response" ? e : primaryResponse(x);
+  const method = req && typeof req.method === "string" ? req.method : (typeof e.method === "string" ? e.method : null);
+  const path = req && typeof req.path === "string" ? req.path : (typeof e.path === "string" ? e.path : null);
+  const evKind = typeof e.ev === "string" ? e.ev : "";
+  const side = typeof e.side === "string" ? e.side : null;
+  const sideStdio = side !== null && ["stdin", "stdout", "stdio"].includes(side.toLowerCase());
+  let proto;
+  if (evKind === "note") proto = "note";
+  else if (evKind === "verdict") proto = "verdict";
+  else if (evKind === "ws_frame") proto = "ws";
+  else proto = protoForMethod(method) || (sideStdio ? "json" : "http");
+  const protos = new Set([proto]);
+  if (evKind === "ws_frame" || isWsExchange(x)) protos.add("ws");
+  if (isHttp2Exchange(req, resp)) { protos.add("h2"); protos.add("http2"); }
+  if (isGrpcExchange(req, resp)) protos.add("grpc");
+  if (extractGraphqlInfo(req, resp) !== null) protos.add("graphql");
+
+  const isStdio = evKind !== "ws_frame" && (sideStdio || (proto !== "http" && proto !== "note" && proto !== "verdict"));
+  const status = evKind === "response" && !isStdio && typeof e.status === "number" && Number.isFinite(e.status) ? e.status : null;
+  const ms = evKind === "response" && !isStdio && typeof e.ms === "number" && Number.isFinite(e.ms) ? e.ms : null;
+  let hasError = false;
+  if (evKind === "response"){
+    hasError = isStdio ? (isJsonRpcError(e) || (typeof e.status === "number" && e.status >= 400)) : (status !== null && status >= 400);
+  } else if (evKind === "verdict"){
+    hasError = e.outcome !== "identical";
+  } else if (evKind === "ws_frame"){
+    hasError = e.opcode === "close" && typeof e.close_code === "number" && e.close_code >= 1002;
+  }
+  let text = null;
+  if (evKind === "note" && typeof e.text === "string") text = e.text;
+  else if (evKind === "ws_frame") text = typeof e.body === "string" ? e.body : (typeof e.opcode === "string" ? e.opcode : null);
+  else if (evKind === "verdict"){
+    const reasons = Array.isArray(e.reasons) ? e.reasons.map(String).join(" ") : "";
+    text = [e.outcome ? String(e.outcome) : "", reasons].filter(Boolean).join(" ");
+  }
+  return {
+    event_kind: evKind,
+    id: e && typeof e.id === "number" && Number.isFinite(e.id) ? e.id : null,
+    method,
+    path,
+    status,
+    ms,
+    proto,
+    protos,
+    side,
+    has_error: hasError,
+    streamed: evKind === "ws_frame" || (evKind === "response" && Boolean(e.streamed)),
+    has_body: (evKind === "request" || evKind === "response" || evKind === "ws_frame") && typeof e.body === "string" && e.body.length > 0,
+    text,
+  };
+}
+
+function evalFilterTerm(term, s){
+  if (term.kind === "method"){
+    if (s.method === null) return false;
+    const actual = s.method.toLowerCase();
+    if (term.op === ":") return term.isGlob ? globMatch(term.value, actual, true) : actual.includes(term.value);
+    return term.op === "==" ? actual === term.value : actual !== term.value;
+  }
+  if (term.kind === "path"){
+    if (s.path === null) return false;
+    if (term.op === ":") return term.isGlob ? globMatch(term.value, s.path, true) : s.path.toLowerCase().includes(term.lower);
+    const matched = term.isGlob ? globMatch(term.value, s.path, false) : s.path === term.value;
+    return term.op === "==" ? matched : !matched;
+  }
+  if (term.kind === "status_class"){
+    return s.status !== null && Math.floor(s.status / 100) === term.cls;
+  }
+  if (term.kind === "status"){
+    return s.status !== null && cmpNumber(term.op, s.status, term.value);
+  }
+  if (term.kind === "ms"){
+    return s.ms !== null && cmpNumber(term.op, s.ms, term.value);
+  }
+  if (term.kind === "proto"){
+    const matched = s.protos ? s.protos.has(term.value) : s.proto.toLowerCase() === term.value;
+    return term.op === "!=" ? !matched : matched;
+  }
+  if (term.kind === "has"){
+    let flag = false;
+    if (term.flag === "error") flag = s.has_error;
+    else if (term.flag === "streamed") flag = s.streamed;
+    else if (term.flag === "body") flag = s.has_body;
+    else if (term.flag === "verdict") flag = s.event_kind.toLowerCase() === "verdict";
+    return term.equal ? flag : !flag;
+  }
+  if (term.kind === "side"){
+    if (s.side === null) return false;
+    const matched = s.side.toLowerCase() === term.value;
+    return term.op === "!=" ? !matched : matched;
+  }
+  if (term.kind === "id"){
+    return s.id !== null && cmpNumber(term.op, s.id, term.value);
+  }
+  if (term.kind === "kind"){
+    const matched = s.event_kind.toLowerCase() === term.value;
+    return term.op === "!=" ? !matched : matched;
+  }
+  if (term.kind === "text"){
+    const needle = term.value;
+    if (!needle) return true;
+    return (s.method !== null && s.method.toLowerCase().includes(needle)) ||
+      (s.path !== null && s.path.toLowerCase().includes(needle)) ||
+      s.proto.toLowerCase().includes(needle) ||
+      (s.side !== null && s.side.toLowerCase().includes(needle)) ||
+      (s.text !== null && s.text.toLowerCase().includes(needle)) ||
+      s.event_kind.toLowerCase().includes(needle) ||
+      (s.id !== null && String(s.id).includes(needle)) ||
+      (s.status !== null && String(s.status).includes(needle));
+  }
+  return false;
+}
+
+function matchesFilterExpr(expr, ev){
+  if (!expr || !expr.terms || !expr.terms.length) return true;
+  const s = subjectForEvent(ev);
+  for (const term of expr.terms){
+    const matched = evalFilterTerm(term, s);
+    if (term.negated === matched) return false;
+  }
+  return true;
+}
+
+function setFilterValue(raw){
+  filter = String(raw || "");
+  parsedFilter = parseFilterExpr(filter);
+}
+
+// ---- traffic screen (retained raw console) ---------------------------------
+function refreshChips(){
+  document.getElementById("count").textContent = events.length;
+  document.getElementById("obsCount").textContent = observations.length;
+  const diags = Object.values(exchanges).reduce((n,x)=>n+x.diags.filter(d=>d.sev!=="info").length,0) + pluginDiags.length;
+  document.getElementById("diagCount").textContent = diags;
+}
+function passesFilter(e){
+  if (!filter) return true;
+  return matchesFilterExpr(parsedFilter, e);
+}
+function exchangeMatchesFilter(x){
+  if (!filter) return true;
+  if (!x) return false;
+  const candidates = [];
+  if (x.req) candidates.push(x.req);
+  if (x.responses) for (const r of Object.values(x.responses)) candidates.push(r);
+  if (Array.isArray(x.wsFrames)) for (const f of x.wsFrames) candidates.push(f);
+  if (x.verdict) candidates.push(x.verdict);
+  return candidates.some(ev => passesFilter(ev));
+}
+function statusClass(s){ return s >= 500 ? "st5" : s >= 400 ? "st4" : "st2"; }
+function rowHtml(e){
+  const x = e.id !== undefined ? exchanges[e.id] : null;
+  const stripe = x ? sevRank(x.diags) : "";
+  const cls = stripe ? ` diag-${stripe}` : "";
+  if (e.ev === "request"){
+    const badges = [];
+    if (e.http_version === "HTTP/2.0") badges.push(`<span class="badge ok">H2</span>`);
+    if (x && Array.isArray(x.wsFrames) && x.wsFrames.length > 0)
+      badges.push(`<span class="badge">WS (${x.wsFrames.length} frames)</span>`);
+    const badgeHtml = badges.length ? badges.join(" ") + " " : "";
+    return `<div class="row req${cls}" role="option" data-id="${esc(e.id)}" data-seq="${esc(e.seq)}"><span class="seq">${esc(e.seq)}</span><span class="dir">→ REQ</span><span class="body">${badgeHtml}${esc(e.method)} ${esc(e.path)}</span></div>`;
+  }
+  if (e.ev === "response"){
+    const stdio = (x && isStdioExchange(x)) || isStdioEvent(e);
+    const sideLabel = esc(String(e.side || "").slice(0,4).toUpperCase());
+    const msVal = typeof e.ms === "number" ? e.ms : 0;
+    const bodyText = e.body === undefined || e.body === null ? "" : String(e.body);
+    const h2Badge = e.http_version === "HTTP/2.0" ? `<span class="badge ok">H2</span> ` : "";
+    if (stdio){
+      const err = isJsonRpcError(e) || e.status >= 400;
+      const msHtml = msVal > 0 ? `<span class="ms">${msVal.toFixed(1)} ms</span>` : "";
+      return `<div class="row ${esc(e.side)}${cls}" role="option" data-id="${esc(e.id)}" data-seq="${esc(e.seq)}"><span class="seq">${esc(e.seq)}</span><span class="dir">« ${sideLabel}</span><span class="body"><span class="${err?"st5":"st2"}">${err?"ERR":"OK"}</span> ${esc((bodyText||"(empty)").slice(0,160))}</span>${msHtml}</div>`;
+    }
+    return `<div class="row ${esc(e.side)}${cls}" role="option" data-id="${esc(e.id)}" data-seq="${esc(e.seq)}"><span class="seq">${esc(e.seq)}</span><span class="dir">« ${sideLabel}</span><span class="body">${h2Badge}<span class="${statusClass(e.status)}">${e.status}</span> ${esc((bodyText||"(stream)").slice(0,160))}</span><span class="ms">${msVal.toFixed(1)} ms</span></div>`;
+  }
+  if (e.ev === "ws_frame"){
+    const dir = e.side === "client" ? "→ WS" : "← WS";
+    const preview = e.body === undefined || e.body === null ? "" : String(e.body).slice(0, 120);
+    const bytesLabel = typeof e.len === "number" ? `${e.len} B` : "";
+    return `<div class="row ${esc(e.side || "server")}${cls}" role="option" data-id="${esc(e.id)}" data-seq="${esc(e.seq)}"><span class="seq">${esc(e.seq)}</span><span class="dir">${dir}</span><span class="body"><span class="badge">${esc(e.opcode || "frame")}</span> ${esc(bytesLabel)} ${esc(preview)}</span></div>`;
+  }
+  if (e.ev === "verdict")
+    return `<div class="row${cls}" role="option" data-id="${esc(e.id)}" data-seq="${esc(e.seq)}"><span class="seq">${esc(e.seq)}</span><span class="dir v ${esc(e.outcome)}">${e.outcome==="identical"?"✓":"✗"}</span><span class="body v ${esc(e.outcome)}">${esc(e.outcome)}${e.reasons&&e.reasons.length?": "+esc(e.reasons.join("; ")):""}</span></div>`;
+  if (e.ev === "note")
+    return `<div class="row note"><span class="seq">${esc(e.seq)}</span><span class="dir">· note</span><span class="body">${esc(e.text)}</span></div>`;
+  return "";
+}
+function appendRow(e){
+  if (!passesFilter(e)) return;
+  const html = rowHtml(e);
+  if (!html) return;
+  const div = document.createElement("div");
+  div.innerHTML = html;
+  const row = div.firstChild;
+  if (row.dataset && row.dataset.id !== undefined)
+    row.addEventListener("click", () => select(row.dataset.id));
+  logEl.appendChild(row);
+  if (autoscroll && screen === "traffic" && view === "log") logEl.scrollTop = logEl.scrollHeight;
+}
+function rerenderLog(){
+  logEl.innerHTML = "";
+  for (const e of events) appendRow(e);
+  highlight();
+}
+function select(id){
+  selected = String(id);
+  showDetail();
+  highlight();
+  syncHash();
+}
+function highlight(){
+  let target = null;
+  logEl.querySelectorAll(".row").forEach(r => {
+    const on = r.dataset && r.dataset.id === selected;
+    r.classList.toggle("selected", on);
+    r.setAttribute("aria-selected", String(on));
+    if (on && !target) target = r;
+  });
+  if (target) target.scrollIntoView({ block: "nearest" });
+}
+function paneText(resp, stdio){
+  if (!resp) return "—";
+  const msVal = typeof resp.ms === "number" ? resp.ms : 0;
+  if (stdio){
+    const err = isJsonRpcError(resp) || resp.status >= 400;
+    const head = `${err ? "JSON-RPC error" : "JSON-RPC reply"}${msVal > 0 ? " · " + msVal.toFixed(1) + " ms" : ""}\n\n`;
+    const hasHeaders = resp.headers && Object.keys(resp.headers).length > 0;
+    const hdr = hasHeaders ? `${hljson(JSON.stringify(resp.headers, null, 2))}\n\n` : "";
+    return head + hdr + renderBodyHtml(resp.body);
+  }
+  const head = `HTTP ${resp.status} · ${msVal.toFixed(1)} ms${resp.streamed ? " · streamed" : ""}\n${hljson(JSON.stringify(resp.headers || {}, null, 2))}\n\n`;
+  return head + renderBodyHtml(resp.body);
+}
+function curlFor(x){
+  if (!x.req) return "";
+  const parts = [`curl -X ${x.req.method} '${location.origin}${x.req.path.replace(/'/g,"'\\''")}'`];
+  for (const [k,v] of Object.entries(x.req.headers||{})){
+    if (["host","content-length","connection"].includes(k)) continue;
+    parts.push(`-H '${k}: ${String(v).replace(/'/g,"'\\''")}'`);
+  }
+  if (x.req.body) parts.push(`-d '${x.req.body.replace(/'/g,"'\\''")}'`);
+  return parts.join(" \\\n  ");
+}
+function renderProtoExtra(x, req, resp){
+  const el = document.getElementById("protoExtra");
+  if (!el) return;
+  const blocks = [];
+
+  const wsFrames = Array.isArray(x.wsFrames) ? x.wsFrames : [];
+  if (wsFrames.length > 0 || (resp && resp.status === 101)){
+    const clientFrames = wsFrames.filter(f => f.side === "client");
+    const rows = wsFrames.map(f => {
+      const dir = f.side === "client" ? "→" : "←";
+      const idx = f.frame_index !== undefined ? f.frame_index : f.seq;
+      const masked = f.masked ? "yes" : "no";
+      const len = f.len !== undefined ? f.len : 0;
+      const extra = f.close_code != null ? ` [code ${f.close_code}]` : "";
+      const preview = (typeof f.body === "string" ? f.body.slice(0, 160) : "") + extra;
+      return `<tr><td class="num">${esc(idx)}</td><td>${dir}</td><td><span class="badge">${esc(f.opcode || "?")}</span></td><td>${masked}</td><td class="num">${esc(len)}</td><td>${esc(preview || "(empty)")}</td></tr>`;
+    }).join("");
+    blocks.push(
+      `<div class="proto-block">` +
+      `<div class="proto-head"><b>WebSocket Frames</b> <span class="badge">${wsFrames.length} frames</span> ` +
+      `<button type="button" id="wsReplayBtn"${clientFrames.length === 0 ? " disabled" : ""}>↻ Replay Client Frames (${clientFrames.length})</button> ` +
+      `<span id="wsReplayStatus" role="status" class="dl" aria-live="polite"></span></div>` +
+      `<div class="tablewrap"><table><thead><tr><th class="num">#</th><th>dir</th><th>opcode</th><th>masked</th><th class="num">bytes</th><th>payload</th></tr></thead><tbody>${rows || `<tr><td colspan="6">upgrade recorded; no frames captured yet</td></tr>`}</tbody></table></div>` +
+      `</div>`
+    );
+  }
+
+  const gql = extractGraphqlInfo(req, resp);
+  if (gql){
+    const fieldBadges = gql.rootFields.length
+      ? gql.rootFields.map(f => `<span class="badge">${esc(f)}</span>`).join(" ")
+      : `<span class="dl">(none detected)</span>`;
+    const varBadges = gql.variables.length
+      ? gql.variables.map(v => `<span class="badge muted">${esc(v.key)}: ${esc(v.type)}</span>`).join(" ")
+      : `<span class="dl">none</span>`;
+    const errHtml = gql.errors.length
+      ? `<div class="state-banner error" role="alert"><b>GraphQL errors (${gql.errors.length}):</b> ${gql.errors.map(er => esc(er && er.message ? er.message : JSON.stringify(er))).join(" · ")}</div>`
+      : "";
+    const parseNote = gql.parseError
+      ? `<div class="state-banner warn" role="status">GraphQL parse note: ${esc(gql.parseError)}</div>`
+      : "";
+    blocks.push(
+      `<div class="proto-block">` +
+      `<div class="proto-head"><b>GraphQL</b> <span class="badge ok">${esc(gql.operationType)}</span>` +
+      (gql.operationName ? ` <span class="badge">${esc(gql.operationName)}</span>` : "") + `</div>` +
+      errHtml + parseNote +
+      `<div class="dl">root fields: ${fieldBadges}</div>` +
+      `<div class="dl">variables: ${varBadges}</div>` +
+      `</div>`
+    );
+  }
+
+  if (isGrpcExchange(req, resp)){
+    const grpcSt = extractGrpcStatus(resp);
+    const stBadge = grpcSt
+      ? `<span class="badge ${grpcSt.ok ? "ok" : "bad"}">grpc-status ${esc(grpcSt.code)} ${esc(grpcSt.label)}</span>` +
+        (grpcSt.message ? ` <span class="dl">${esc(grpcSt.message)}</span>` : "")
+      : `<span class="badge muted">grpc-status pending/absent</span>`;
+    const reqDec = req && req.body_base64 ? decodeGrpcPayload(req.body_base64) : null;
+    const respDec = resp && resp.body_base64 ? decodeGrpcPayload(resp.body_base64) : null;
+    const reqTree = reqDec
+      ? (reqDec.ok
+          ? `<div class="dl">request protobuf (${esc(reqDec.frameLen)} B):</div><pre class="pb-tree">${esc(reqDec.text)}</pre>`
+          : `<div class="state-banner warn" role="status">request gRPC decode: ${esc(reqDec.error)}</div>`)
+      : `<div class="dl">request protobuf: no binary payload captured</div>`;
+    const respTree = respDec
+      ? (respDec.ok
+          ? `<div class="dl">response protobuf (${esc(respDec.frameLen)} B):</div><pre class="pb-tree">${esc(respDec.text)}</pre>`
+          : `<div class="state-banner warn" role="status">response gRPC decode: ${esc(respDec.error)}</div>`)
+      : `<div class="dl">response protobuf: no binary payload captured</div>`;
+    blocks.push(
+      `<div class="proto-block">` +
+      `<div class="proto-head"><b>gRPC / Protobuf</b> ${stBadge}</div>` +
+      reqTree + respTree +
+      `</div>`
+    );
+  }
+
+  el.innerHTML = blocks.join("");
+
+  const wsReplayBtn = el.querySelector("#wsReplayBtn");
+  const wsReplayStatus = el.querySelector("#wsReplayStatus");
+  if (wsReplayBtn && wsReplayStatus){
+    wsReplayBtn.addEventListener("click", async () => {
+      const clientFrames = wsFrames
+        .filter(f => f.side === "client")
+        .map(f => ({ opcode: f.opcode || "text", body: f.body || "" }));
+      wsReplayStatus.textContent = "Replaying frames…";
+      try {
+        const res = await fetch(`/__wiretap/ws-replay?id=${encodeURIComponent(selected)}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ id: Number(selected), frames: clientFrames }),
+        });
+        const raw = (await res.text()).slice(0, 200).trim();
+        if (res.ok){
+          wsReplayStatus.textContent = `Replayed ${clientFrames.length} client frame(s)`;
+        } else if (res.status === 501){
+          wsReplayBtn.disabled = true;
+          wsReplayStatus.textContent = "WebSocket replay unavailable on this surface (501)";
+        } else {
+          wsReplayStatus.textContent = `WS replay failed: HTTP ${res.status}${raw ? " — " + raw : ""}`;
+        }
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        wsReplayStatus.textContent = `WS replay failed: ${reason}`;
+      }
+    });
+  }
+}
+
+function showDetail(){
+  const x = exchanges[selected];
+  if (!x) return;
+  const req = x.req || {};
+  const primary = primaryResponse(x);
+  const stdio = isStdioExchange(x);
+  const protoBadges = [];
+  if (isHttp2Exchange(req, primary)) protoBadges.push(`<span class="badge ok">H2</span>`);
+  if (Array.isArray(x.wsFrames) && x.wsFrames.length > 0)
+    protoBadges.push(`<span class="badge">WS (${x.wsFrames.length} frames)</span>`);
+  if (extractGraphqlInfo(req, primary) !== null) protoBadges.push(`<span class="badge">GraphQL</span>`);
+  if (isGrpcExchange(req, primary)) protoBadges.push(`<span class="badge">gRPC</span>`);
+  const badgeStr = protoBadges.length ? " " + protoBadges.join(" ") : "";
+  const verdict = x.verdict ? ` <span class="v ${esc(x.verdict.outcome)}">${x.verdict.outcome==="identical"?"✓ identical":"✗ "+esc(x.verdict.outcome)}</span>` : "";
+  const diags = x.diags.map(d=>`<div class="diagline ${esc(d.sev)}">◆ ${esc(d.msg)}</div>`).join("");
+  document.getElementById("dhead").innerHTML =
+    `<b>${esc(req.method||"?")} ${esc(req.path||"?")}</b>${badgeStr}${verdict} ` +
+    `<button id="replayBtn">↻ replay</button> <button id="curlBtn">copy as curl</button> ` +
+    `<button id="viewLog" class="${view==="log"?"active":""}" aria-pressed="${view==="log"}">log</button> <button id="viewStats" class="${view==="stats"?"active":""}" aria-pressed="${view==="stats"}">stats</button>` +
+    ` <span id="actionStatus" role="status" class="dl" aria-live="polite"></span>` +
+    diags +
+    (req.body ? `<div class="dl">req body: ${esc(req.body.slice(0,200))}</div>` : "");
+  wireViewButtons();
+  renderProtoExtra(x, req, primary);
+  const sides = Object.keys(x.responses);
+  const dual = sides.includes("a") || sides.includes("b");
+  document.getElementById("pheadA").textContent = dual ? "side a" : (stdio ? "Client" : "request");
+  document.getElementById("pheadB").textContent = dual ? "side b" : (stdio ? "Server" : "upstream response");
+  const hasReqHeaders = req.headers && Object.keys(req.headers).length > 0;
+  document.getElementById("preA").innerHTML = dual ? paneText(x.responses["a"], stdio) :
+    ((stdio && !hasReqHeaders) ? renderBodyHtml(req.body) :
+      hljson(JSON.stringify(req.headers||{}, null, 2)) + "\n\n" + renderBodyHtml(req.body));
+  document.getElementById("preB").innerHTML = dual
+    ? paneText(x.responses["b"], stdio)
+    : paneText(x.responses["upstream"] || x.responses["server"] || x.responses["client"], stdio);
+  const actionStatus = document.getElementById("actionStatus");
+  const replayBtn = document.getElementById("replayBtn");
+  const curlBtn = document.getElementById("curlBtn");
+  if (replayUnavailable){
+    replayBtn.disabled = true;
+    replayBtn.title = "Replay unavailable on this surface";
+  }
+  replayBtn.onclick = async () => {
+    actionStatus.textContent = "Replaying…";
+    try {
+      const res = await fetch(`/__wiretap/replay?id=${encodeURIComponent(selected)}`, { method: "POST" });
+      const raw = (await res.text()).slice(0, 200).trim();
+      if (res.ok){
+        actionStatus.textContent = "Replayed";
+      } else if (res.status === 501){
+        replayUnavailable = true;
+        replayBtn.disabled = true;
+        replayBtn.title = "Replay unavailable on this surface";
+        actionStatus.textContent = "Replay unavailable on this surface (501)";
+      } else {
+        actionStatus.textContent = `Replay failed: HTTP ${res.status}${raw ? " — " + raw : ""}`;
+      }
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      actionStatus.textContent = `Replay failed: ${reason}`;
+    }
+  };
+  if (stdio){
+    curlBtn.disabled = true;
+    curlBtn.title = "Not an HTTP request";
+  } else {
+    curlBtn.onclick = async () => {
+      try {
+        if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function")
+          throw new Error("clipboard API unavailable");
+        await navigator.clipboard.writeText(curlFor(x));
+        actionStatus.textContent = "Copied";
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        actionStatus.textContent = `Copy failed: ${reason}`;
+      }
+    };
+  }
+}
+function renderStats(){
+  const agg = {};
+  for (const x of Object.values(exchanges)){
+    if (!x.req) continue;
+    const path = x.req.path.split("?")[0];
+    if (filter && !exchangeMatchesFilter(x)) continue;
+    const r = x.responses.upstream || x.responses.server || x.responses.b || x.responses.a;
+    const stdio = isStdioExchange(x);
+    const a = agg[path] = agg[path] || { n: 0, times: [], statuses: {}, diags: 0 };
+    a.n++;
+    if (r){
+      if (!stdio) a.times.push(r.ms);
+      const key = stdio ? (isJsonRpcError(r) || r.status >= 400 ? "ERR" : "OK") : String(r.status);
+      a.statuses[key] = (a.statuses[key]||0)+1;
+    }
+    a.diags += x.diags.filter(d=>d.sev!=="info").length;
+  }
+  const rows = Object.entries(agg).sort((a,b)=>b[1].n-a[1].n).map(([path,a]) =>
+    `<tr><td>${esc(path)}</td><td class="num">${a.n}</td><td class="num">${a.times.length?quant(a.times,.5).toFixed(1):"—"}</td><td class="num">${a.times.length?quant(a.times,.95).toFixed(1):"—"}</td>` +
+    `<td>${Object.entries(a.statuses).map(([s,n])=>`<span class="${s==="ERR"?"st5":s==="OK"?"st2":statusClass(+s)}">${esc(s)}×${n}</span>`).join(" ")}</td>` +
+    `<td class="num">${a.diags||""}</td></tr>`).join("");
+  statsEl.innerHTML = rows
+    ? `<div class="tablewrap"><table><thead><tr><th>path</th><th class="num">reqs</th><th class="num">med ms</th><th class="num">p95 ms</th><th>statuses</th><th class="num">diags</th></tr></thead><tbody>${rows}</tbody></table></div>`
+    : `<div class="empty">${filter ? "no paths match the filter" : "no traffic yet"}</div>`;
+}
+function setView(v){
+  view = v;
+  logEl.hidden = v !== "log";
+  statsEl.hidden = v !== "stats";
+  if (v === "stats") renderStats();
+  wireViewButtons();
+}
+function wireViewButtons(){
+  const l = document.getElementById("viewLog"), s = document.getElementById("viewStats");
+  if (!l || !s) return;
+  l.classList.toggle("active", view==="log"); l.setAttribute("aria-pressed", String(view==="log"));
+  s.classList.toggle("active", view==="stats"); s.setAttribute("aria-pressed", String(view==="stats"));
+  l.onclick = () => setView("log");
+  s.onclick = () => setView("stats");
+}
+
+// ---- HAR + JSON export -----------------------------------------------------
+function toHar(){
+  const entries = [];
+  let maxRelT = 0;
+  for (const e of events){
+    if (Number.isFinite(e.t) && e.t < 1e12 && e.t > maxRelT) maxRelT = e.t;
+  }
+  const anchorMs = Date.now() - maxRelT;
+  for (const x of Object.values(exchanges)){
+    if (!x.req) continue;
+    const r = x.responses.upstream || x.responses.server || x.responses.b || x.responses.a;
+    const startedMs = Number.isFinite(x.req.t)
+      ? (x.req.t >= 1e12 ? x.req.t : anchorMs + x.req.t)
+      : Date.now();
+    const reqMime = lookupHeader(x.req.headers, "content-type") || "application/octet-stream";
+    entries.push({
+      startedDateTime: new Date(startedMs).toISOString(),
+      time: r ? r.ms : 0,
+      request: {
+        method: x.req.method, url: location.origin + x.req.path, httpVersion: x.req.http_version || "HTTP/1.1",
+        headers: Object.entries(x.req.headers||{}).map(([name,value])=>({name,value})),
+        queryString: [], cookies: [], headersSize: -1, bodySize: x.req.body ? x.req.body.length : 0,
+        ...(x.req.body ? { postData: { mimeType: reqMime, text: x.req.body } } : {}),
+      },
+      response: r ? {
+        status: r.status, statusText: "", httpVersion: r.http_version || "HTTP/1.1",
+        headers: Object.entries(r.headers||{}).map(([name,value])=>({name,value})),
+        cookies: [], content: { size: r.body ? r.body.length : 0, mimeType: lookupHeader(r.headers, "content-type"), text: r.body||"" },
+        redirectURL: "", headersSize: -1, bodySize: r.body ? r.body.length : 0,
+      } : { status: 0, statusText: "no response captured", httpVersion: "HTTP/1.1", headers: [], cookies: [], content: {}, redirectURL: "", headersSize: -1, bodySize: 0 },
+      cache: {}, timings: { send: 0, wait: r ? r.ms : 0, receive: 0 },
+    });
+  }
+  return { log: { version: "1.2", creator: { name: "genesis-wiretap", version: wiretapVersion }, entries } };
+}
+function download(name, data){
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+// ---- router: URL-addressable state -----------------------------------------
+function parseHash(){
+  const raw = location.hash.replace(/^#\/?/, "");
+  const [path, query] = raw.split("?");
+  const params = new URLSearchParams(query || "");
+  return { screen: SCREENS.includes(path) ? path : "overview", params };
+}
+function syncHash(){
+  const params = new URLSearchParams();
+  if (filter) params.set("f", filter);
+  if (selected && screen === "traffic") params.set("sel", selected);
+  const q = params.toString();
+  const next = `#/${screen}${q ? "?" + q : ""}`;
+  if (location.hash !== next) history.replaceState(null, "", next);
+}
+function gotoScreen(name, opts = {}){
+  screen = SCREENS.includes(name) ? name : "overview";
+  if (opts.sel){ selected = String(opts.sel); }
+  document.querySelectorAll("nav a").forEach(a => {
+    if (a.dataset.screen === screen) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  });
+  for (const s of SCREENS)
+    document.getElementById(`scr-${s}`).hidden = s !== screen;
+  syncHash();
+  renderScreen();
+  if (screen === "traffic" && selected){ showDetail(); highlight(); }
+}
+let renderQueued = false;
+function scheduleRender(){
+  refreshChips();
+  if (renderQueued) return;
+  renderQueued = true;
+  requestAnimationFrame(() => { renderQueued = false; renderScreen(); });
+}
+function renderScreen(){
+  refreshChips();
+  if (trafficBannerEl) trafficBannerEl.innerHTML = stateBannerHtml();
+  if (screen === "overview") renderOverview(document.getElementById("scr-overview"));
+  else if (screen === "conversations") renderConversations(document.getElementById("scr-conversations"));
+  else if (screen === "topology") renderTopology(document.getElementById("scr-topology"));
+  else if (screen === "failures") renderFailures(document.getElementById("scr-failures"));
+  else if (screen === "evidence") renderEvidence(document.getElementById("scr-evidence"));
+  else if (screen === "mcp") renderMcp(document.getElementById("scr-mcp"));
+  else if (screen === "traffic" && view === "stats") renderStats();
+}
+
+// ---- keyboard --------------------------------------------------------------
+function visibleExchangeOrder(){
+  if (!filter) return order;
+  const visible = [];
+  for (const id of order){
+    const x = exchanges[id];
+    if (x && exchangeMatchesFilter(x)) visible.push(id);
+  }
+  return visible;
+}
+document.addEventListener("keydown", (ev) => {
+  if (ev.target.tagName === "INPUT" || ev.target.tagName === "TEXTAREA" || ev.target.tagName === "SELECT") {
+    if (ev.key === "Escape") ev.target.blur();
+    return;
+  }
+  if (ev.key === "/") { ev.preventDefault(); document.getElementById("filter").focus(); return; }
+  const n = Number(ev.key);
+  if (n >= 1 && n <= SCREENS.length){ gotoScreen(SCREENS[n-1]); return; }
+  if (screen !== "traffic") return;
+  if (ev.key !== "ArrowUp" && ev.key !== "ArrowDown") return;
+  ev.preventDefault();
+  const jump = (ev.metaKey || ev.ctrlKey) ? (ev.shiftKey ? 50 : 10) : 1;
+  const dir = ev.key === "ArrowDown" ? 1 : -1;
+  const navOrder = visibleExchangeOrder();
+  if (!navOrder.length) return;
+  const idx = selected ? navOrder.indexOf(selected) : -1;
+  const at = idx !== -1 ? idx : (dir === 1 ? -1 : navOrder.length);
+  const next = Math.max(0, Math.min(navOrder.length - 1, at + dir * jump));
+  select(navOrder[next]);
+});
+
+// ---- controls --------------------------------------------------------------
+document.getElementById("pause").addEventListener("click", (ev) => {
+  autoscroll = !autoscroll;
+  ev.target.textContent = autoscroll ? "Auto-scroll" : "Resume follow";
+  ev.target.setAttribute("aria-pressed", String(!autoscroll));
+  ev.target.classList.toggle("active", !autoscroll);
+});
+const themeBtn = document.getElementById("themeToggle");
+function effectiveTheme(){
+  const explicit = document.documentElement.getAttribute("data-theme");
+  if (explicit === "light" || explicit === "dark") return explicit;
+  return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+function applyTheme(mode, persist){
+  if (mode === "light" || mode === "dark"){
+    document.documentElement.setAttribute("data-theme", mode);
+  } else {
+    document.documentElement.removeAttribute("data-theme");
+  }
+  const active = effectiveTheme();
+  themeBtn.textContent = active === "dark" ? "Theme: dark" : "Theme: light";
+  themeBtn.setAttribute("aria-pressed", String(active === "dark"));
+  if (persist){
+    try {
+      localStorage.setItem("wiretap-theme", mode);
+      themeBtn.title = "Switch color theme";
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      themeBtn.title = `Theme set for this session (storage unavailable: ${reason})`;
+    }
+  }
+}
+(() => {
+  try {
+    const saved = localStorage.getItem("wiretap-theme");
+    applyTheme(saved === "light" || saved === "dark" ? saved : "", false);
+  } catch (error) {
+    applyTheme("", false);
+    const reason = error instanceof Error ? error.message : String(error);
+    themeBtn.title = `Storage unavailable: ${reason}`;
+  }
+})();
+themeBtn.addEventListener("click", () => {
+  const next = effectiveTheme() === "dark" ? "light" : "dark";
+  applyTheme(next, true);
+});
+document.getElementById("filter").addEventListener("input", (ev) => {
+  setFilterValue(ev.target.value);
+  rerenderLog();
+  syncHash();
+  renderScreen();
+});
+document.getElementById("har").addEventListener("click", () => download("wiretap-capture.har", toHar()));
+document.getElementById("exportJson").addEventListener("click", () =>
+  download("wiretap-evidence.json", { events, observations, diagnostics: pluginDiags, reports }));
+window.addEventListener("hashchange", () => {
+  const h = parseHash();
+  setFilterValue(h.params.get("f") || "");
+  document.getElementById("filter").value = filter;
+  if (h.params.get("sel")) selected = h.params.get("sel");
+  gotoScreen(h.screen, {});
+});
+document.querySelectorAll("nav a").forEach(a =>
+  a.addEventListener("click", (ev) => { ev.preventDefault(); gotoScreen(a.dataset.screen); }));
+document.querySelector("main").addEventListener("click", (ev) => {
+  const retry = ev.target && ev.target.closest ? ev.target.closest("[data-retry-feed]") : null;
+  if (retry) reloadFeed();
+});
+
+// ---- feed ------------------------------------------------------------------
+const connState = document.getElementById("connState");
+let activeSocket = null;
+async function backlog(){
+  try {
+    const r = await fetch("/__wiretap/log");
+    if (!r.ok){
+      const detail = (await r.text()).slice(0, 200).trim();
+      loadState = "error";
+      loadError = `backlog HTTP ${r.status}${detail ? " — " + detail : ""}`;
+      connState.textContent = "error";
+      connState.title = loadError;
+      return;
+    }
+    for (const line of (await r.text()).split("\n")) if (line.trim()) ingest(line);
+    loadState = "replay";
+    loadError = "";
+    connState.title = "";
+  } catch (error) {
+    loadState = "error";
+    loadError = error instanceof Error ? error.message : String(error);
+    connState.textContent = "error";
+    connState.title = loadError;
+  }
+}
+function live(){
+  if (activeSocket){
+    try { activeSocket.close(); } catch (error) {
+      connState.title = error instanceof Error ? error.message : String(error);
+    }
+    activeSocket = null;
+  }
+  try {
+    const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/__wiretap/ws");
+    activeSocket = ws;
+    ws.onopen = () => {
+      loadState = "live";
+      loadError = "";
+      connState.textContent = "live";
+      connState.title = "";
+      connState.parentElement.classList.add("live");
+      renderScreen();
+    };
+    ws.onmessage = (m) => ingest(m.data);
+    ws.onclose = () => {
+      if (activeSocket === ws) activeSocket = null;
+      connState.parentElement.classList.remove("live");
+      if (loadState === "error") return;
+      if (loadState === "live") loadState = "replay";
+      connState.textContent = "replay only";
+      renderScreen();
+    };
+    ws.onerror = () => {
+      if (loadState === "error") return;
+      connState.textContent = "replay only";
+      connState.title = "WebSocket feed unavailable; showing static replay";
+    };
+  } catch (error) {
+    if (loadState === "error") return;
+    connState.textContent = "replay only";
+    connState.title = error instanceof Error ? error.message : String(error);
+  }
+}
+function reloadFeed(){
+  events.length = 0;
+  for (const key of Object.keys(exchanges)) delete exchanges[key];
+  order.length = 0;
+  malformedRows = 0;
+  lastMalformedError = "";
+  logEl.innerHTML = "";
+  loadState = "loading";
+  loadError = "";
+  connState.textContent = "loading…";
+  connState.title = "";
+  renderScreen();
+  backlog().then(() => {
+    connState.textContent = loadState === "error" ? "error" : "replay";
+    connState.title = loadState === "error" ? loadError : "";
+    rerenderLog();
+    renderScreen();
+    if (screen === "traffic" && selected){ showDetail(); highlight(); }
+    live();
+  });
+}
+document.getElementById("title").textContent = "protocol workbench — " + location.host;
+const initial = parseHash();
+setFilterValue(initial.params.get("f") || "");
+document.getElementById("filter").value = filter;
+if (initial.params.get("sel")) selected = initial.params.get("sel");
+gotoScreen(initial.screen);
+backlog().then(() => {
+  connState.textContent = loadState === "error" ? "error" : "replay";
+  connState.title = loadState === "error" ? loadError : "";
+  rerenderLog();
+  renderScreen();
+  if (screen === "traffic" && selected){ showDetail(); highlight(); }
+  live();
+});
+</script>
+</body>
+</html>
