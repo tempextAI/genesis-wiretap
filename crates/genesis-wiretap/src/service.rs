@@ -93,8 +93,21 @@ impl ProxyStartPlan {
             WireLog::new(log_path.as_deref())
                 .map_err(|error| ServiceError::Operation(format!("open log: {error}")))?,
         );
+        let sanitizer: crate::proxy::SanitizeLogFn =
+            Arc::new(|input: &[u8], max_output_bytes: usize| {
+                crate::sanitize::sanitize_for_http_status(input, max_output_bytes).map_err(
+                    |(code, msg)| {
+                        (
+                            axum::http::StatusCode::from_u16(code)
+                                .unwrap_or(axum::http::StatusCode::INTERNAL_SERVER_ERROR),
+                            msg,
+                        )
+                    },
+                )
+            });
         let state = ProxyState::new(upstream.clone(), Arc::clone(&log), log_path.clone())
-            .map_err(ServiceError::Operation)?;
+            .map_err(ServiceError::Operation)?
+            .with_sanitizer(sanitizer);
         Ok(Self {
             upstream,
             listen,

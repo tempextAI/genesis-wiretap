@@ -82,6 +82,8 @@ pub struct InterceptConfig {
     pub allow_http2: bool,
     /// Optional declarative rewrite/mock/fault rule engine (`--rules`).
     pub rules: Option<Arc<crate::rules::RuleEngine>>,
+    /// Optional passive LLM provider stream tap sink (`--stream-log`).
+    pub stream_tap: Option<Arc<crate::provider_streams::StreamTapSink>>,
 }
 
 impl Default for InterceptConfig {
@@ -90,6 +92,7 @@ impl Default for InterceptConfig {
             allow_plain_http: true,
             allow_http2: true,
             rules: None,
+            stream_tap: None,
         }
     }
 }
@@ -100,6 +103,7 @@ impl From<InterceptOptions> for InterceptConfig {
             allow_plain_http: options.allow_plain_http,
             allow_http2: true,
             rules: None,
+            stream_tap: None,
         }
     }
 }
@@ -340,8 +344,16 @@ where
     let flush_lossless = lossless
         .as_deref()
         .map_or(Ok(()), |ll| ll.flush_barrier().map_err(capture_error));
+    let flush_stream_tap = config.stream_tap.as_deref().map_or(
+        Ok(()),
+        crate::provider_streams::StreamTapSink::flush_barrier,
+    );
     let final_health = check_logs(&log, lossless.as_deref());
-    health.and(flush_wire).and(flush_lossless).and(final_health)
+    health
+        .and(flush_wire)
+        .and(flush_lossless)
+        .and(flush_stream_tap)
+        .and(final_health)
 }
 
 enum FirstRequest {
@@ -473,6 +485,7 @@ async fn handle_conn(
                 lossless.as_ref(),
                 &budget,
                 config.rules.as_ref(),
+                config.stream_tap.as_ref(),
             )
             .await
         }
@@ -485,6 +498,7 @@ async fn handle_conn(
                 lossless.as_deref(),
                 &budget,
                 config.rules.as_deref(),
+                config.stream_tap.as_ref(),
             )
             .await
         }
@@ -507,6 +521,7 @@ async fn handle_conn(
                 lossless.as_deref(),
                 &budget,
                 config.rules.as_deref(),
+                config.stream_tap.as_ref(),
             )
             .await
         }

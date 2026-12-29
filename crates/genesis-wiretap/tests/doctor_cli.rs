@@ -193,6 +193,8 @@ fn unknown_flags_stop_every_mode() -> TestResult {
         "workbench",
         "intercept",
         "trust-env",
+        "shell",
+        "mcp-setup",
         "tail",
         "compare",
         "run",
@@ -503,6 +505,8 @@ fn connectors_list_and_check_emit_valid_json_and_handle_help() -> TestResult {
         &["connectors", "list", "unexpected-extra"][..],
         &["connectors", "list", "unexpected-extra", "--help"][..],
         &["connectors", "show", "sample", "--bogus", "-h"][..],
+        &["connectors", "list", "--from", "mcp"][..],
+        &["connectors", "show", "sample", "--out", "tmp"][..],
     ] {
         let out = Command::new(BIN).args(bad).output()?;
         assert_eq!(
@@ -512,6 +516,79 @@ fn connectors_list_and_check_emit_valid_json_and_handle_help() -> TestResult {
             String::from_utf8_lossy(&out.stderr)
         );
     }
+
+    // Without --connectors-dir (from an empty working dir), all built-in connectors load.
+    let builtin_list = Command::new(BIN)
+        .args(["connectors", "list", "--json"])
+        .current_dir(&empty_dir)
+        .env_remove("WIRETAP_CONNECTORS_DIR")
+        .env("XDG_CONFIG_HOME", &empty_dir)
+        .output()?;
+    assert_eq!(
+        builtin_list.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&builtin_list.stderr)
+    );
+    let builtin_val: serde_json::Value = serde_json::from_slice(&builtin_list.stdout)?;
+    let builtin_arr = builtin_val
+        .as_array()
+        .ok_or("built-in connectors list must be JSON array")?;
+    assert!(
+        builtin_arr.len() >= 18,
+        "expected >= 18 built-in connectors, got {}",
+        builtin_arr.len()
+    );
+    assert!(
+        builtin_arr
+            .iter()
+            .any(|item| item["id"] == "webui-axum-tower" && item["source"] == "built-in")
+    );
+    assert!(
+        builtin_arr
+            .iter()
+            .any(|item| item["id"] == "anthropic" && item["source"] == "built-in")
+    );
+
+    // `connectors init --from webui-axum-tower` forks locally and passes `connectors check`.
+    let init_out = dir.path().join("init-lib");
+    let init_cmd = Command::new(BIN)
+        .args([
+            "connectors",
+            "init",
+            "my-axum",
+            "--from",
+            "webui-axum-tower",
+            "--json",
+            "--out",
+        ])
+        .arg(&init_out)
+        .current_dir(&empty_dir)
+        .env_remove("WIRETAP_CONNECTORS_DIR")
+        .env("XDG_CONFIG_HOME", &empty_dir)
+        .output()?;
+    assert_eq!(
+        init_cmd.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&init_cmd.stderr)
+    );
+    let check_fork = Command::new(BIN)
+        .args([
+            "connectors",
+            "check",
+            "my-axum",
+            "--json",
+            "--connectors-dir",
+        ])
+        .arg(&init_out)
+        .output()?;
+    assert_eq!(
+        check_fork.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&check_fork.stderr)
+    );
 
     Ok(())
 }

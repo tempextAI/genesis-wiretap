@@ -13,8 +13,8 @@ pub(super) fn resolve_gate_asset(
     match flags.get("connector") {
         None => Ok(value.to_string()),
         Some(id) => {
-            let roots = connectors::search_roots(flags.get("connectors-dir"));
-            let path = connectors::resolve_asset(&roots, id, kind, value)
+            let lookup = connectors::LookupRoots::resolve(flags.get("connectors-dir"));
+            let path = connectors::resolve_asset_in_catalog(&lookup, id, kind, value)
                 .map_err(|error| error.to_string())?;
             Ok(path.to_string_lossy().to_string())
         }
@@ -105,6 +105,9 @@ pub(super) async fn run_doctor(flags: Flags) -> Result<i32, String> {
             .parse::<u64>()
             .map_or_else(|_| value.into(), serde_json::Value::from);
     }
+    if flags.has("env") {
+        arguments["env"] = serde_json::Value::Bool(true);
+    }
     let value = match genesis_wiretap::service::WiretapService::new()
         .invoke("wiretap_doctor", &arguments)
         .await
@@ -118,7 +121,7 @@ pub(super) async fn run_doctor(flags: Flags) -> Result<i32, String> {
     if flags.has("json") {
         println!("{value}");
     } else {
-        print!("{}", genesis_wiretap::doctor::render_human(&report));
+        write_stdout(&genesis_wiretap::doctor::render_human(&report))?;
     }
     Ok(i32::from(report.summary.required_failed > 0))
 }

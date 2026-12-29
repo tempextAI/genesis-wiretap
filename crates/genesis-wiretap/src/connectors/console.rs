@@ -5,8 +5,11 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::loader::{asset_lines, find, read_bounded};
-use super::{ConnectorError, MAX_ASSET_BYTES, MAX_ASSETS_PER_KIND};
+use super::builtin::{builtin_console_assets_by_id, builtin_preset_summaries};
+use super::loader::{LookupRoots, asset_lines, find, find_in_catalog, read_bounded};
+use super::{
+    ConnectorDetect, ConnectorError, ConnectorSource, MAX_ASSET_BYTES, MAX_ASSETS_PER_KIND,
+};
 
 const SHAPES_FILE: &str = "shapes.jsonl";
 const LINT_FILE: &str = "lint.jsonl";
@@ -62,33 +65,78 @@ pub struct ConsoleAssets {
     pub lint: Vec<LintRule>,
 }
 
-/// Evaluator tokens the console implements in `ruleFires`.
+/// Compact built-in preset payload embedded in `#connector-presets` for
+/// passive browser auto-detection and one-click connector activation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ConsolePresetSummary {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub family: Option<String>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub summary: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detect: Option<ConnectorDetect>,
+    pub shapes: Vec<Shape>,
+    pub lint: Vec<LintRule>,
+}
+
+/// Evaluator tokens implemented identically by `assets/console.html` (`ruleFires`)
+/// and `connectors::eval`.
 ///
 /// The console's `switch` ends in `default: return false`, so a rule naming a
 /// token it does not implement never fires — and a rule that cannot fire is
 /// indistinguishable from a clean capture. The loader refuses such a rule
 /// here rather than letting the console swallow it. `console_lint_tokens_match`
 /// holds this list to the asset.
-pub const KNOWN_LINT_TOKENS: [&str; 9] = [
+pub const KNOWN_LINT_TOKENS: [&str; 19] = [
     "body_contains",
+    "cors_preflight_failed",
+    "graphql_errors_present",
+    "grpc_status_nonzero",
+    "header_matches",
+    "header_missing",
     "http_request_after_initialize_without_session_id",
     "http_status_at_least",
     "interact_without_get_screen",
     "json_200_object_matches_no_shape",
     "json_body_unparsed",
     "protocol_version_header_disagrees_with_negotiated",
+    "redirect_host_mismatch",
+    "request_body_too_large",
+    "response_latency_at_least",
+    "sse_buffered_stall",
     "tools_call_before_initialize",
     "verdict_outcome_not",
+    "ws_upgrade_failed",
 ];
 
-/// The shapes and lint rules the console renders for one connector.
-///
-/// Both assets are optional. A line that does not parse, a shape naming no
-/// field, a lint rule missing an id, `when`, or message, an unknown severity,
-/// more entries than the per-kind bound, or any markup or script payload
-/// anywhere in either file is a typed refusal naming the file and line.
+/// Built-in preset summaries for passive Web Workbench detection.
+pub fn builtin_console_presets() -> Vec<ConsolePresetSummary> {
+    builtin_preset_summaries()
+}
+
+/// The shapes and lint rules the console renders for one connector from explicit roots.
 pub fn console_assets(roots: &[PathBuf], id: &str) -> Result<ConsoleAssets, ConnectorError> {
     let connector = find(roots, id)?;
+    Ok(ConsoleAssets {
+        id: connector.manifest.id,
+        version: connector.manifest.version,
+        shapes: read_shapes(&connector.root)?,
+        lint: read_lint(&connector.root)?,
+    })
+}
+
+/// Load console assets across the 4-tier catalog (or isolated explicit dir).
+pub fn console_assets_in_catalog(
+    lookup: &LookupRoots,
+    id: &str,
+) -> Result<ConsoleAssets, ConnectorError> {
+    let connector = find_in_catalog(lookup, id)?;
+    if connector.source == ConnectorSource::BuiltIn {
+        return builtin_console_assets_by_id(&connector.manifest.id);
+    }
     Ok(ConsoleAssets {
         id: connector.manifest.id,
         version: connector.manifest.version,
@@ -100,7 +148,7 @@ pub fn console_assets(roots: &[PathBuf], id: &str) -> Result<ConsoleAssets, Conn
 /// Read `shapes.jsonl` if the connector ships it.
 pub(super) fn read_shapes(dir: &Path) -> Result<Vec<Shape>, ConnectorError> {
     let path = dir.join(SHAPES_FILE);
-    if !path.exists() {
+    if std::fs::symlink_metadata(&path).is_err() {
         return Ok(Vec::new());
     }
     let text = read_bounded(&path, MAX_ASSET_BYTES, SHAPES_FILE)?;
@@ -110,11 +158,19 @@ pub(super) fn read_shapes(dir: &Path) -> Result<Vec<Shape>, ConnectorError> {
 /// Read `lint.jsonl` if the connector ships it.
 pub(super) fn read_lint(dir: &Path) -> Result<Vec<LintRule>, ConnectorError> {
     let path = dir.join(LINT_FILE);
-    if !path.exists() {
+    if std::fs::symlink_metadata(&path).is_err() {
         return Ok(Vec::new());
     }
     let text = read_bounded(&path, MAX_ASSET_BYTES, LINT_FILE)?;
     parse_lint(&text, LINT_FILE)
+}
+
+pub(super) fn parse_shapes_checked(text: &str, file: &str) -> Result<Vec<Shape>, ConnectorError> {
+    parse_shapes(text, file)
+}
+
+pub(super) fn parse_lint_checked(text: &str, file: &str) -> Result<Vec<LintRule>, ConnectorError> {
+    parse_lint(text, file)
 }
 
 fn invalid_line(file: &str, line: usize, reason: impl fmt::Display) -> ConnectorError {
@@ -127,7 +183,11 @@ fn invalid_line(file: &str, line: usize, reason: impl fmt::Display) -> Connector
 /// Refuse markup and script payloads anywhere in a connector text asset.
 /// Assets are plain text: the console needs no markup from them, and a value
 /// that carries markup is the one thing that must never reach the served page.
-fn refuse_markup(value: &serde_json::Value, file: &str, line: usize) -> Result<(), ConnectorError> {
+pub(super) fn refuse_markup(
+    value: &serde_json::Value,
+    file: &str,
+    line: usize,
+) -> Result<(), ConnectorError> {
     match value {
         serde_json::Value::String(text) => {
             if let Some(character) = text.chars().find(|c| matches!(c, '<' | '>' | '&')) {
@@ -176,8 +236,9 @@ pub(super) fn asset_objects(
     text: &str,
     file: &str,
 ) -> Result<Vec<(usize, serde_json::Value)>, ConnectorError> {
-    let mut out = Vec::new();
-    for (index, line) in asset_lines(text, file)? {
+    let lines: Vec<(usize, &str)> = asset_lines(text, file)?.collect();
+    let mut out = Vec::with_capacity(lines.len());
+    for (index, line) in lines {
         let line_number = index + 1;
         let value: serde_json::Value =
             serde_json::from_str(line).map_err(|error| invalid_line(file, line_number, error))?;
@@ -191,8 +252,9 @@ pub(super) fn asset_objects(
 }
 
 fn parse_shapes(text: &str, file: &str) -> Result<Vec<Shape>, ConnectorError> {
-    let mut shapes = Vec::new();
-    for (line_number, value) in asset_objects(text, file)? {
+    let objects = asset_objects(text, file)?;
+    let mut shapes = Vec::with_capacity(objects.len().min(MAX_ASSETS_PER_KIND));
+    for (line_number, value) in objects {
         let shape: Shape = serde_json::from_value(value)
             .map_err(|error| invalid_line(file, line_number, error))?;
         if shape.name.trim().is_empty() {
@@ -224,8 +286,9 @@ fn parse_shapes(text: &str, file: &str) -> Result<Vec<Shape>, ConnectorError> {
 }
 
 fn parse_lint(text: &str, file: &str) -> Result<Vec<LintRule>, ConnectorError> {
-    let mut rules = Vec::new();
-    for (line_number, value) in asset_objects(text, file)? {
+    let objects = asset_objects(text, file)?;
+    let mut rules = Vec::with_capacity(objects.len().min(MAX_ASSETS_PER_KIND));
+    for (line_number, value) in objects {
         let rule: LintRule = serde_json::from_value(value)
             .map_err(|error| invalid_line(file, line_number, error))?;
         if rule.id.trim().is_empty() {

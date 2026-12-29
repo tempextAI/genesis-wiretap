@@ -59,7 +59,7 @@ impl GraphQlInfo {
         if self.operation_type == "batch"
             && let Some(count) = self.batch_len
         {
-            out.push_str(&format!(" [{count}]"));
+            append_fmt(&mut out, format_args!(" [{count}]"));
         }
         if let Some(name) = self.operation_name.as_deref() {
             out.push(' ');
@@ -75,10 +75,10 @@ impl GraphQlInfo {
             out.push_str(" (");
             out.push_str(&shown.join(", "));
             if self.root_fields.len() > SUMMARY_ROOT_FIELDS {
-                out.push_str(&format!(
-                    ", +{}",
-                    self.root_fields.len() - SUMMARY_ROOT_FIELDS
-                ));
+                append_fmt(
+                    &mut out,
+                    format_args!(", +{}", self.root_fields.len() - SUMMARY_ROOT_FIELDS),
+                );
             }
             out.push(')');
         } else if self.operation_type == "persisted"
@@ -91,9 +91,15 @@ impl GraphQlInfo {
         if !self.errors.is_empty() {
             let count = self.errors.len();
             let unit = if count == 1 { "err" } else { "errs" };
-            out.push_str(&format!(" [{count} {unit}]"));
+            append_fmt(&mut out, format_args!(" [{count} {unit}]"));
         }
         out
+    }
+}
+
+fn append_fmt(buf: &mut String, args: std::fmt::Arguments<'_>) {
+    if std::fmt::Write::write_fmt(buf, args).is_err() {
+        buf.push_str("<fmt-error>");
     }
 }
 

@@ -49,15 +49,15 @@ fn check(id: &str, status: &str, detail: impl Into<String>) -> OAuthCheck {
 
 /// Scrub caller bearer tokens from any diagnostic text using the shared
 /// credential redaction placeholder.
-pub(super) fn scrub_token(text: &str, bearer: Option<&str>) -> String {
+pub(super) fn scrub_token<'a>(text: &'a str, bearer: Option<&str>) -> std::borrow::Cow<'a, str> {
     let Some(token) = bearer.filter(|tok| !tok.is_empty()) else {
-        return text.to_string();
+        return std::borrow::Cow::Borrowed(text);
     };
     if !text.contains(token) {
-        return text.to_string();
+        return std::borrow::Cow::Borrowed(text);
     }
     let placeholder = redact_header_value("authorization", token);
-    text.replace(token, &placeholder)
+    std::borrow::Cow::Owned(text.replace(token, &placeholder))
 }
 
 /// Parse `resource_metadata="..."` (or unquoted token) from `WWW-Authenticate`.
@@ -192,7 +192,7 @@ fn summarize_oauth_probe(
     let www_authenticate = probe
         .headers
         .get("www-authenticate")
-        .map(|val| scrub_token(val, bearer));
+        .map(|val| scrub_token(val, bearer).into_owned());
     let session_id = probe
         .headers
         .get("mcp-session-id")
@@ -295,7 +295,7 @@ pub(crate) async fn diagnose_oauth(
                     None,
                     Some(prep.requested_version),
                     req.session_id.clone(),
-                    scrub_token(&error, bearer),
+                    scrub_token(&error, bearer).into_owned(),
                     started,
                 );
             }
@@ -448,7 +448,7 @@ async fn fetch_protected_resource_metadata(
             if let Some(url) = item.as_str()
                 && !url.is_empty()
             {
-                servers.push(scrub_token(url, bearer));
+                servers.push(scrub_token(url, bearer).into_owned());
             }
         }
     }
@@ -578,7 +578,7 @@ async fn inspect_authorization_server(
         .get("registration_endpoint")
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
-        .map(|s| scrub_token(s, bearer));
+        .map(|s| scrub_token(s, bearer).into_owned());
     out.dcr_endpoint = reg.clone();
     checks.push(check(
         "oauth.dcr",

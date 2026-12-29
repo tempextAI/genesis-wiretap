@@ -10,10 +10,12 @@ const BOOLEAN_FLAGS: &[&str] = &[
     "follow",
     "help",
     "json",
+    "env",
     "no-console",
     "once",
     "no-color",
     "no-unicode",
+    "docker",
     "allow-plain-http",
     "no-plain-http",
     "no-http2",
@@ -21,11 +23,22 @@ const BOOLEAN_FLAGS: &[&str] = &[
 
 pub(super) const EXEC_FLAGS: &[&str] = &[
     "log",
+    "capture",
     "lossless",
+    "stream-log",
+    "providers",
+    "harness",
+    "router-url",
     "ca-dir",
     "no-proxy",
     "label",
     "rules",
+    "connector",
+    "connectors-dir",
+    "open",
+    "console-port",
+    "browser",
+    "docker",
     "allow-plain-http",
     "no-plain-http",
     "no-http2",
@@ -33,7 +46,7 @@ pub(super) const EXEC_FLAGS: &[&str] = &[
 ];
 
 pub(super) const DOCTOR_FLAGS: &[&str] = &[
-    "json", "manifest", "host", "listen", "tls-cert", "tls-key", "osm-path", "project",
+    "json", "env", "manifest", "host", "listen", "tls-cert", "tls-key", "osm-path", "project",
 ];
 
 pub(super) const SANITIZE_FLAGS: &[&str] = &["capture", "output", "receipt", "policy"];
@@ -45,7 +58,15 @@ impl Flags {
         Self::parse_with_unique(args, &[])
     }
     pub(super) fn parse_with_unique(args: &[String], unique: &[&str]) -> Result<Flags, String> {
+        Self::parse_with_options(args, unique, None)
+    }
+    pub(super) fn parse_with_options(
+        args: &[String],
+        unique: &[&str],
+        positional_as: Option<&str>,
+    ) -> Result<Flags, String> {
         let mut map = BTreeMap::new();
+        let mut saw_positional = false;
         let mut i = 0;
         while i < args.len() {
             let arg = &args[i];
@@ -55,6 +76,18 @@ impl Flags {
                 continue;
             }
             let Some(name) = arg.strip_prefix("--") else {
+                if let Some(target_key) = positional_as
+                    && !arg.starts_with('-')
+                    && !saw_positional
+                {
+                    if map.contains_key(target_key) {
+                        return Err(format!("duplicate --{target_key}"));
+                    }
+                    saw_positional = true;
+                    map.insert(target_key.to_string(), arg.clone());
+                    i += 1;
+                    continue;
+                }
                 return Err("unexpected positional argument".to_string());
             };
             if let Some((boolean, _)) = name.split_once('=')
@@ -79,7 +112,7 @@ impl Flags {
                     (name, value.as_str())
                 }
             };
-            if unique.contains(&key) && map.contains_key(key) {
+            if (unique.contains(&key) || positional_as == Some(key)) && map.contains_key(key) {
                 return Err(format!("duplicate --{key}"));
             }
             map.insert(key.to_string(), value.to_string());
@@ -87,14 +120,32 @@ impl Flags {
         }
         Ok(Flags(map))
     }
+    pub(super) fn normalize_aliases(&mut self, pairs: &[(&str, &str)]) -> Result<(), String> {
+        for &(canonical, alias) in pairs {
+            if self.0.contains_key(canonical) && self.0.contains_key(alias) {
+                return Err(format!("choose --{canonical} or --{alias}, not both"));
+            }
+            if let Some(value) = self.0.remove(alias) {
+                self.0.insert(canonical.to_string(), value);
+            }
+        }
+        Ok(())
+    }
     pub(super) fn get(&self, name: &str) -> Option<&str> {
         self.0.get(name).map(String::as_str)
     }
     pub(super) fn has(&self, name: &str) -> bool {
         self.0.contains_key(name)
     }
+    pub(super) fn insert_default(&mut self, name: &str, value: String) {
+        self.0.entry(name.to_string()).or_insert(value);
+    }
     pub(super) fn ensure_only(&self, mode: &str, allowed: &[&str]) -> Result<(), String> {
-        if let Some(name) = self.0.keys().find(|name| !allowed.contains(&name.as_str())) {
+        if let Some(name) = self
+            .0
+            .keys()
+            .find(|name| name.as_str() != "help" && !allowed.contains(&name.as_str()))
+        {
             return Err(format!("unexpected {mode} flag --{name}"));
         }
         Ok(())
@@ -164,11 +215,38 @@ pub(super) fn parse_stdio_args(
         Some(at) => (&args[..at], args[at + 1..].to_vec()),
         None => (args, Vec::new()),
     };
-    let flags = Flags::parse_with_unique(flag_args, &["profile", "log", "console", "rules"])?;
+    let mut flags = Flags::parse_with_unique(
+        flag_args,
+        &[
+            "profile",
+            "log",
+            "capture",
+            "console",
+            "listen",
+            "rules",
+            "connector",
+            "connectors-dir",
+        ],
+    )?;
     flags.ensure_only(
         "stdio",
-        &["profile", "log", "console", "no-console", "rules"],
+        &[
+            "profile",
+            "log",
+            "capture",
+            "console",
+            "listen",
+            "no-console",
+            "rules",
+            "connector",
+            "connectors-dir",
+            "help",
+        ],
     )?;
+    flags.normalize_aliases(&[("log", "capture"), ("console", "listen")])?;
+    if flags.has("help") {
+        return Ok((flags, command, genesis_wiretap::stdio::StdioProfile::Auto));
+    }
     if flags.has("console") && flags.has("no-console") {
         return Err("choose --console PORT or --no-console, not both".into());
     }
@@ -183,18 +261,48 @@ pub(super) fn parse_exec_args(args: &[String]) -> Result<(Flags, Vec<String>), S
         Some(at) => (&args[..at], args[at + 1..].to_vec()),
         None => (args, Vec::new()),
     };
-    let flags = Flags::parse_with_unique(
+    let mut flags = Flags::parse_with_unique(
         flag_args,
-        &["log", "lossless", "ca-dir", "no-proxy", "label", "rules"],
+        &[
+            "log",
+            "capture",
+            "lossless",
+            "stream-log",
+            "providers",
+            "harness",
+            "router-url",
+            "ca-dir",
+            "no-proxy",
+            "label",
+            "rules",
+            "connector",
+            "connectors-dir",
+            "console-port",
+            "browser",
+        ],
     )?;
     flags.ensure_only("exec", EXEC_FLAGS)?;
+    flags.normalize_aliases(&[("log", "capture")])?;
     if flags.has("help") {
         return Ok((flags, command));
     }
     if flags.has("allow-plain-http") && flags.has("no-plain-http") {
         return Err("choose --allow-plain-http or --no-plain-http, not both".to_string());
     }
-    for name in ["log", "lossless", "ca-dir", "rules"] {
+    validate_exec_mode_conflicts(&flags)?;
+    validate_console_port_flag(&flags)?;
+    if flags.has("router-url") && !flags.has("harness") && !flags.has("connector") {
+        return Err("--router-url requires --harness <opencode|genesis-agent|claude>".to_string());
+    }
+    for name in [
+        "log",
+        "lossless",
+        "stream-log",
+        "ca-dir",
+        "rules",
+        "connector",
+        "connectors-dir",
+    ] {
         if let Some(path) = flags.get(name) {
             if path.is_empty() {
                 return Err(format!("--{name} must not be empty"));
@@ -204,7 +312,8 @@ pub(super) fn parse_exec_args(args: &[String]) -> Result<(Flags, Vec<String>), S
             }
         }
     }
-    if command.is_empty() {
+    validate_stream_tap_flags(&flags)?;
+    if command.is_empty() && !flags.has("browser") {
         return Err(
             "exec requires `-- <command> [args...]` (see `genesis-wiretap --help`)".to_string(),
         );
@@ -232,6 +341,7 @@ pub(super) enum CliMode {
     Intercept,
     TrustEnv,
     Exec,
+    Shell,
     Export,
     Import,
     Tail,
@@ -244,6 +354,8 @@ pub(super) enum CliMode {
     Tui,
     Api,
     Connectors,
+    Providers,
+    Streams,
     Plugin,
     Stdio,
     Describe,
@@ -251,9 +363,12 @@ pub(super) enum CliMode {
     Version,
     Mcp,
     McpCall,
+    McpSetup,
+    Completions,
+    Man,
 }
 
-const CLI_MODES: &[(&str, CliMode)] = &[
+pub(super) const CLI_MODES: &[(&str, CliMode)] = &[
     ("proxy", CliMode::Proxy),
     ("up", CliMode::Up),
     ("console", CliMode::Console),
@@ -261,6 +376,7 @@ const CLI_MODES: &[(&str, CliMode)] = &[
     ("intercept", CliMode::Intercept),
     ("trust-env", CliMode::TrustEnv),
     ("exec", CliMode::Exec),
+    ("shell", CliMode::Shell),
     ("export", CliMode::Export),
     ("import", CliMode::Import),
     ("tail", CliMode::Tail),
@@ -273,6 +389,8 @@ const CLI_MODES: &[(&str, CliMode)] = &[
     ("tui", CliMode::Tui),
     ("api", CliMode::Api),
     ("connectors", CliMode::Connectors),
+    ("providers", CliMode::Providers),
+    ("streams", CliMode::Streams),
     ("plugin", CliMode::Plugin),
     ("stdio", CliMode::Stdio),
     ("describe", CliMode::Describe),
@@ -280,6 +398,9 @@ const CLI_MODES: &[(&str, CliMode)] = &[
     ("version", CliMode::Version),
     ("mcp", CliMode::Mcp),
     ("mcp-call", CliMode::McpCall),
+    ("mcp-setup", CliMode::McpSetup),
+    ("completions", CliMode::Completions),
+    ("man", CliMode::Man),
 ];
 
 impl CliMode {
@@ -299,6 +420,7 @@ impl CliMode {
             Self::Intercept => "intercept",
             Self::TrustEnv => "trust-env",
             Self::Exec => "exec",
+            Self::Shell => "shell",
             Self::Export => "export",
             Self::Import => "import",
             Self::Tail => "tail",
@@ -311,6 +433,8 @@ impl CliMode {
             Self::Tui => "tui",
             Self::Api => "api",
             Self::Connectors => "connectors",
+            Self::Providers => "providers",
+            Self::Streams => "streams",
             Self::Plugin => "plugin",
             Self::Stdio => "stdio",
             Self::Describe => "describe",
@@ -318,6 +442,38 @@ impl CliMode {
             Self::Version => "version",
             Self::Mcp => "mcp",
             Self::McpCall => "mcp-call",
+            Self::McpSetup => "mcp-setup",
+            Self::Completions => "completions",
+            Self::Man => "man",
+        }
+    }
+
+    /// Alias pairs `(canonical, alias)` normalized for this mode.
+    pub(super) const fn flag_aliases(self) -> &'static [(&'static str, &'static str)] {
+        match self {
+            Self::Console | Self::Workbench | Self::Tail | Self::Tui | Self::Api => {
+                &[("log", "capture")]
+            }
+            Self::Export => &[("log", "capture"), ("out", "output")],
+            Self::Completions | Self::Man => &[("out", "output")],
+            Self::Import => &[("in", "capture"), ("out", "output")],
+            Self::Run => &[("output", "out")],
+            Self::Replay | Self::Sanitize => &[("capture", "log"), ("output", "out")],
+            Self::TrustEnv => &[("proxy-port", "listen")],
+            _ => &[],
+        }
+    }
+
+    /// When a mode accepts a single positional capture file, return the canonical
+    /// flag key it maps to.
+    pub(super) const fn positional_flag(self) -> Option<&'static str> {
+        match self {
+            Self::Console | Self::Workbench | Self::Tail | Self::Export | Self::Tui | Self::Api => {
+                Some("log")
+            }
+            Self::Sanitize => Some("capture"),
+            Self::Completions => Some("shell"),
+            _ => None,
         }
     }
 
@@ -330,6 +486,9 @@ impl CliMode {
                 "host",
                 "listen",
                 "log",
+                "stream-log",
+                "providers",
+                "harness",
                 "max-body-bytes",
                 "label",
                 "open",
@@ -353,9 +512,12 @@ impl CliMode {
             ],
             Self::Console | Self::Workbench => &[
                 "log",
+                "capture",
                 "host",
                 "listen",
                 "open",
+                "follow",
+                "replay-target",
                 "connector",
                 "connectors-dir",
             ],
@@ -365,22 +527,47 @@ impl CliMode {
                 "listen",
                 "log",
                 "lossless",
+                "stream-log",
+                "providers",
+                "harness",
                 "label",
                 "rules",
+                "connector",
+                "connectors-dir",
+                "open",
+                "console-port",
                 "allow-plain-http",
                 "no-plain-http",
                 "no-http2",
             ],
-            Self::TrustEnv => &["ca-dir", "proxy-port", "no-proxy"],
-            Self::Tail => &["log", "follow", "filter"],
-            Self::Export => &["log", "format", "out", "filter"],
-            Self::Import => &["in", "format", "out"],
+            Self::TrustEnv => &[
+                "ca-dir",
+                "proxy-port",
+                "listen",
+                "no-proxy",
+                "format",
+                "harness",
+                "router-url",
+                "router-proxy-port",
+                "providers",
+            ],
+            Self::Tail => &[
+                "log",
+                "capture",
+                "follow",
+                "filter",
+                "connector",
+                "connectors-dir",
+            ],
+            Self::Export => &["log", "capture", "format", "out", "output", "filter"],
+            Self::Import => &["in", "capture", "format", "out", "output"],
             Self::Compare => &["a", "b", "requests", "connector", "connectors-dir"],
             Self::Run => &[
                 "target",
                 "script",
                 "format",
                 "output",
+                "out",
                 "partition",
                 "osm-path",
                 "connector",
@@ -389,16 +576,19 @@ impl CliMode {
             Self::Replay => &[
                 "target",
                 "capture",
+                "log",
                 "format",
                 "output",
+                "out",
                 "partition",
                 "osm-path",
             ],
             Self::Doctor => DOCTOR_FLAGS,
-            Self::Sanitize => SANITIZE_FLAGS,
+            Self::Sanitize => &["capture", "log", "output", "out", "receipt", "policy"],
             Self::Sidecar => &["host", "listen"],
             Self::Tui => &[
                 "log",
+                "capture",
                 "tshark",
                 "demo",
                 "follow",
@@ -409,15 +599,29 @@ impl CliMode {
                 "once",
                 "width",
                 "height",
+                "connector",
+                "connectors-dir",
             ],
-            Self::Api => &["log", "tshark", "demo", "follow", "format"],
-            Self::Connectors => &["connectors-dir", "json", "format", "help"],
-            Self::Plugin => &["behavior", "capture", "frames", "timeout-ms", "help"],
+            Self::Api => &["log", "capture", "tshark", "demo", "follow", "format"],
+            Self::Connectors => &["connectors-dir", "json", "format", "from", "out", "help"],
+            Self::Providers => &["harness", "json", "format", "help"],
+            Self::Streams => &[
+                "log",
+                "capture",
+                "providers",
+                "harness",
+                "json",
+                "format",
+                "help",
+            ],
+            Self::Plugin => &["behavior", "capture", "log", "frames", "timeout-ms", "help"],
             // These always print JSON by default; `--json` and `--format` select output explicitly.
             Self::Describe | Self::Health | Self::Version => &["json", "format", "help"],
             Self::Mcp => &[],
-            // `stdio`, `exec`, and `mcp-call` (plus optional fleet commands) check their own flags.
-            Self::Stdio | Self::Exec | Self::McpCall => return None,
+            Self::Completions => &["shell", "out", "output"],
+            Self::Man => &["out", "output"],
+            // `stdio`, `exec`, `shell`, `mcp-call`, and `mcp-setup` check their own flags.
+            Self::Stdio | Self::Exec | Self::Shell | Self::McpCall | Self::McpSetup => return None,
         })
     }
 }
@@ -460,23 +664,30 @@ pub(super) fn parse_meta_format(
     }
 }
 
-/// Resolve whether `connectors` should emit JSON from `--json` and `--format`.
-pub(super) fn connectors_want_json(flags: &Flags) -> Result<bool, String> {
+/// Resolve whether a subcommand should emit JSON from `--json` and `--format`.
+pub(super) fn format_want_json(mode: &str, flags: &Flags) -> Result<bool, String> {
     let explicit_json = flags.has("json");
     match flags.get("format") {
         None => Ok(explicit_json),
         Some("json") => Ok(true),
         Some("human" | "plain") => {
             if explicit_json {
-                Err("connectors: choose --json or --format human|plain, not both".to_string())
+                Err(format!(
+                    "{mode}: choose --json or --format human|plain, not both"
+                ))
             } else {
                 Ok(false)
             }
         }
         Some(other) => Err(format!(
-            "unsupported connectors --format {other:?}: expected human | plain | json"
+            "unsupported {mode} --format {other:?}: expected human | plain | json"
         )),
     }
+}
+
+/// Resolve whether `connectors` should emit JSON from `--json` and `--format`.
+pub(super) fn connectors_want_json(flags: &Flags) -> Result<bool, String> {
+    format_want_json("connectors", flags)
 }
 
 /// Look up allowed flags for a mode name.

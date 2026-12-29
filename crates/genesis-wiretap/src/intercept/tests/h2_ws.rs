@@ -1389,6 +1389,7 @@ async fn intercept_mock_closes_keep_alive_on_request_body_suppresses_head_body_a
         allow_http2: false,
         allow_plain_http: true,
         rules: Some(engine),
+        stream_tap: None,
     };
     let proxy_log = Arc::clone(&log);
     let proxy_lossless = Arc::clone(&lossless);
@@ -1502,5 +1503,141 @@ async fn intercept_mock_closes_keep_alive_on_request_body_suppresses_head_body_a
         !lossless_text.contains("MOCK-SECRET"),
         "lossless mock response must redact set-cookie value: {lossless_text}"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn h2_tls_intercept_passively_captures_provider_sse_stream() -> Result<(), String> {
+    use crate::provider_streams::{ProviderFilter, ProviderId, StreamTapSink, WireProtocol};
+
+    let upstream_listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .map_err(|error| error.to_string())?;
+    let upstream_addr = upstream_listener
+        .local_addr()
+        .map_err(|error| error.to_string())?;
+    let upstream_ca = SessionCa::generate()?;
+    let upstream_tls = upstream_ca.server_config_for_alpn("localhost", true)?;
+    let upstream_client = upstream_client_for_ca(&upstream_ca)?;
+
+    let sse_chunks: Vec<&'static [u8]> = vec![
+        b"event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_h2\",\"model\":\"gpt-5.4\"}}\n\n",
+        b"event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"h2-passive\"}\n\n",
+        b"event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_h2\",\"status\":\"completed\",\"usage\":{\"input_tokens\":30,\"output_tokens\":10}}}\n\n",
+    ];
+    let expected_wire: Vec<u8> = sse_chunks.concat();
+
+    let upstream_task = tokio::spawn(async move {
+        let (socket, _) = upstream_listener
+            .accept()
+            .await
+            .map_err(|error| error.to_string())?;
+        let tls = TlsAcceptor::from(upstream_tls)
+            .accept(socket)
+            .await
+            .map_err(|error| error.to_string())?;
+        let chunks = sse_chunks.clone();
+        let service = service_fn(move |_req: hyper::Request<Incoming>| {
+            let chunks = chunks.clone();
+            async move {
+                let s =
+                    futures::stream::iter(chunks.into_iter().map(|c| {
+                        Ok::<Frame<Bytes>, io::Error>(Frame::data(Bytes::from_static(c)))
+                    }));
+                let body = StreamBody::new(s).boxed_unsync();
+                let resp = hyper::Response::builder()
+                    .status(StatusCode::OK)
+                    .header("content-type", "text/event-stream")
+                    .body(body)
+                    .map_err(io::Error::other)?;
+                Ok::<hyper::Response<TestH2Body>, io::Error>(resp)
+            }
+        });
+        server_http2::Builder::new(TokioExecutor::new())
+            .serve_connection(TokioIo::new(tls), service)
+            .await
+            .map_err(|error| error.to_string())
+    });
+
+    let proxy_listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .map_err(|error| error.to_string())?;
+    let proxy_addr = proxy_listener
+        .local_addr()
+        .map_err(|error| error.to_string())?;
+    let log = Arc::new(WireLog::new(None).map_err(|error| error.to_string())?);
+    let intercept_ca = Arc::new(SessionCa::generate()?);
+    let stream_tap = Arc::new(StreamTapSink::open(
+        None,
+        ProviderFilter::allow_all(),
+        Some("opencode".to_string()),
+    )?);
+    let config = InterceptConfig {
+        allow_plain_http: true,
+        allow_http2: true,
+        rules: None,
+        stream_tap: Some(Arc::clone(&stream_tap)),
+    };
+    let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
+    let intercept_task = tokio::spawn(serve_with_timeouts_and_shutdown(
+        proxy_listener,
+        Arc::clone(&log),
+        Arc::clone(&intercept_ca),
+        None,
+        upstream_client,
+        InterceptBudget::new(Duration::from_secs(3), Duration::from_secs(3)),
+        config,
+        async {
+            let _ = shutdown_rx.await;
+        },
+    ));
+
+    let authority = format!("localhost:{}", upstream_addr.port());
+    let tls = open_connect_tls(proxy_addr, &authority, &intercept_ca, true).await?;
+    let (mut sender, conn) = client_http2::handshake(TokioExecutor::new(), TokioIo::new(tls))
+        .await
+        .map_err(|error| error.to_string())?;
+    let conn_task = tokio::spawn(async move {
+        let _ = conn.await;
+    });
+
+    let req = hyper::Request::builder()
+        .method("POST")
+        .uri(format!("https://{authority}/v1/responses"))
+        .header("content-type", "application/json")
+        .body(Full::new(Bytes::from_static(
+            br#"{"model":"gpt-5.4","stream":true}"#,
+        )))
+        .map_err(|error| error.to_string())?;
+    let resp = sender
+        .send_request(req)
+        .await
+        .map_err(|error| error.to_string())?;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let collected = resp
+        .into_body()
+        .collect()
+        .await
+        .map_err(|error| error.to_string())?
+        .to_bytes();
+    assert_eq!(collected.as_ref(), expected_wire.as_slice());
+
+    drop(sender);
+    let _ = conn_task.await;
+    let _ = shutdown_tx.send(());
+    let _ = intercept_task.await;
+    let _ = upstream_task.await;
+
+    let summaries = stream_tap.summaries_snapshot();
+    assert_eq!(summaries.len(), 1, "H2 stream tap should record 1 summary");
+    let s = &summaries[0];
+    assert_eq!(s.provider, ProviderId::LocalRouter);
+    assert_eq!(s.protocol, WireProtocol::OpenAiResponses);
+    assert_eq!(s.harness.as_deref(), Some("opencode"));
+    assert_eq!(s.model.as_deref(), Some("gpt-5.4"));
+    assert_eq!(s.usage.input_tokens, Some(30));
+    assert_eq!(s.usage.output_tokens, Some(10));
+    assert_eq!(s.text_bytes, 10);
+    assert!(s.completed);
     Ok(())
 }

@@ -60,6 +60,27 @@ impl RuleEngine {
         Ok(Self::from_validated(parsed, base_dir.to_path_buf()))
     }
 
+    /// Parse and validate inline rules TOML text while forbidding any `map_local`
+    /// filesystem references (used for compiled-in connector presets).
+    pub fn from_toml_str_without_map_local(toml_text: &str) -> Result<Self, String> {
+        let parsed = parse_rules_str(toml_text, Path::new(""))?;
+        for rule in &parsed.rules {
+            if rule
+                .action
+                .mock
+                .as_ref()
+                .and_then(|m| m.map_local.as_ref())
+                .is_some()
+            {
+                return Err(format!(
+                    "rule {:?}: map_local is forbidden in built-in rule presets",
+                    rule.id
+                ));
+            }
+        }
+        Ok(Self::from_validated(parsed, PathBuf::new()))
+    }
+
     fn from_validated(file: RulesFile, base_dir: PathBuf) -> Self {
         let mut rate_buckets = Vec::with_capacity(file.rules.len());
         for _ in 0..file.rules.len() {

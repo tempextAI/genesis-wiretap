@@ -119,13 +119,19 @@ async fn spawn_failure_releases_the_stdio_listener() -> Result<(), Box<dyn std::
 
 #[tokio::test]
 async fn forwarding_reports_a_closed_output() -> std::io::Result<()> {
-    let tap = StdioTap::new(Arc::new(WireLog::new(None)?), StdioProfile::Auto);
+    let log = Arc::new(WireLog::new(None)?);
+    let tap = StdioTap::new(Arc::clone(&log), StdioProfile::Auto);
     let (writer, reader) = tokio::io::duplex(16);
     drop(reader);
     let result = tap
         .forward(TapStream::Server, b"reply\n".as_slice(), writer)
         .await;
-    assert!(result.is_err_and(|error| error.kind() == std::io::ErrorKind::BrokenPipe));
+    let err = result
+        .err()
+        .ok_or_else(|| std::io::Error::other("expected broken pipe"))?;
+    assert_eq!(err.kind(), std::io::ErrorKind::BrokenPipe);
+    assert!(!err.to_string().is_empty());
+    assert!(log.check_health().is_ok());
     Ok(())
 }
 
@@ -412,6 +418,7 @@ fn claude_session_events_require_both_ids_and_exclude_rpc_envelopes() {
 #[test]
 fn claude_empty_session_input_stays_explicitly_unpaired() -> std::io::Result<()> {
     let log = WireLog::new(None)?;
+    let mut rx = log.subscribe();
     let pairing = Pairing::new();
     let profiles = ProfileState::new(StdioProfile::ClaudeStreamJson);
     log_line(
@@ -428,6 +435,30 @@ fn claude_empty_session_input_stays_explicitly_unpaired() -> std::io::Result<()>
             .map_err(|error| std::io::Error::other(error.to_string()))?
             .is_empty()
     );
+    let note_raw = rx
+        .try_recv()
+        .map_err(|err| std::io::Error::other(err.to_string()))?;
+    let note: serde_json::Value =
+        serde_json::from_str(&note_raw).map_err(|err| std::io::Error::other(err.to_string()))?;
+    assert_eq!(note["ev"], "note");
+    assert_eq!(
+        note["text"],
+        "[client] Claude user message has no stable correlation; left unpaired"
+    );
+    let request_raw = rx
+        .try_recv()
+        .map_err(|err| std::io::Error::other(err.to_string()))?;
+    let request: serde_json::Value =
+        serde_json::from_str(&request_raw).map_err(|err| std::io::Error::other(err.to_string()))?;
+    assert_eq!(request["ev"], "request");
+    assert_eq!(request["method"], "CLAUDE MESSAGE");
+    assert_eq!(request["path"], "claude/user");
+    assert!(
+        request["body"]
+            .as_str()
+            .is_some_and(|body| body.contains("hello"))
+    );
+    assert!(log.check_health().is_ok());
     Ok(())
 }
 

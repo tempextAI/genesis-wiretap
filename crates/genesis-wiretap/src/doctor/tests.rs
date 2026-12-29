@@ -71,6 +71,7 @@ fn fixture_config(directory: &TestDir, osm_report: &Value) -> Result<DoctorConfi
         tls_key: None,
         lease_key: LeaseKeyState::Missing,
         dependencies,
+        check_env: false,
     })
 }
 
@@ -525,5 +526,65 @@ fn executable_resolution_ignores_relative_path_components() -> Result<(), String
         resolve_executable_with_path(OsStr::new("fixture-tool"), Some(search_path.as_os_str()))
             .expect_err("relative PATH components must not resolve executables");
     assert!(error.contains("was not found"));
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn doctor_env_flag_appends_additive_environment_checks() -> Result<(), String> {
+    let dir = TestDir::new("doctor-env")?;
+    let mut cfg = fixture_config(&dir, &healthy_osm_report())?;
+    let base_report = run_config(cfg)?;
+    assert!(
+        !base_report.checks.iter().any(|c| c.id.starts_with("env.")),
+        "default doctor output must stay unchanged when env is false"
+    );
+
+    cfg = fixture_config(&dir, &healthy_osm_report())?;
+    cfg.check_env = true;
+    let env_report = run_config(cfg)?;
+    for id in [
+        "env.path_shadowing",
+        "env.proxy_and_ca",
+        "env.ca_permissions",
+        "env.ports",
+    ] {
+        let found = report_check(&env_report, id)?;
+        assert!(!found.required, "{id} must be non-required");
+        assert_eq!(found.category, "environment");
+    }
+    Ok(())
+}
+
+#[test]
+fn doctor_env_redacts_proxy_credentials_and_never_discloses_secrets() -> Result<(), String> {
+    let proxy_canary = "proxy-secret-canary-98765";
+    let lease_canary = "lease-secret-canary-54321";
+    let ca_canary = "ca-secret-canary-11223";
+    let vars = vec![
+        (
+            "HTTP_PROXY".to_string(),
+            format!("http://user:{proxy_canary}@127.0.0.1:8080"),
+        ),
+        (
+            "GENESIS_WIRETAP_LEASE_KEY".to_string(),
+            lease_canary.to_string(),
+        ),
+        (
+            "SSL_CERT_FILE".to_string(),
+            format!("/nonexistent/{ca_canary}.pem"),
+        ),
+    ];
+    let check_result = env::check_proxy_and_ca_env_from(vars, Instant::now() + DOCTOR_TIMEOUT);
+    let rendered = serde_json::to_string(&check_result).map_err(|e| e.to_string())?;
+    assert!(
+        !rendered.contains(proxy_canary),
+        "proxy credential leaked: {rendered}"
+    );
+    assert!(
+        !rendered.contains(lease_canary),
+        "lease secret leaked: {rendered}"
+    );
+    assert!(!rendered.contains(ca_canary), "CA path leaked: {rendered}");
     Ok(())
 }

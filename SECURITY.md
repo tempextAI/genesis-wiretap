@@ -20,7 +20,8 @@ Include the exact `genesis-wiretap --version` output, operating system and archi
 
 | Version | Supported | Notes |
 | --- | --- | --- |
-| `1.0.x` | Yes | Current release line with full HTTP/2, WebSocket, rules, active MCP, and clean-room OSS decoupling |
+| `1.1.x` | Yes | Current release line with post-quantum TLS (`rustls-graviola`), passive LLM provider streams, 18 built-in connectors, live Workbench Edit & Replay, and OTLP/PDF/Mermaid exports |
+| `1.0.x` | Yes | Initial public 1.0 release line |
 | `0.12.x` | Yes | Private checkpoint release prior to `1.0.0` staging |
 | `0.8.2` | Security patch | Legacy patch addressing loopback origin and lease validation flaws |
 | `<= 0.8.1` | No | Upgrade immediately; `<= 0.8.0` exposed local consoles and sidecar routes to foreign origins |

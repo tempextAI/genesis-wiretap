@@ -152,6 +152,28 @@ tr.rowlink{cursor:pointer} tr.rowlink:hover{background:var(--sel);color:var(--se
 .jk{color:var(--jkey)} .js{color:var(--jstr)} .jn{color:var(--jnum)} .jb{color:var(--jbool)}
 details.raw{margin-top:6px} details.raw pre{background:var(--panel2);border:1px solid var(--line);border-radius:3px;padding:8px;overflow-x:auto;font-size:11px;white-space:pre-wrap;word-break:break-word}
 footer{border-top:1px solid var(--line);background:var(--panel);padding:5px 16px;color:var(--muted);font-size:10.5px;flex-shrink:0}
+.empty-guide{padding:16px;margin:12px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text);font-size:13px;line-height:1.5}
+.empty-guide h3{margin:0 0 8px 0;font-size:14px;font-weight:600;color:var(--text)}
+.empty-guide p{margin:0 0 10px 0;color:var(--muted)}
+.empty-guide .cmd-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 12px 0}
+.empty-guide pre{margin:0;padding:8px 10px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--text);font-size:12px;overflow-x:auto;max-width:100%;flex:1 1 220px}
+.empty-guide .qchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.qchip{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;padding:3px 8px;border:1px solid var(--line);border-radius:999px;background:var(--chipbg);color:var(--text);cursor:pointer}
+.qchip:hover{border-color:var(--a)}
+.replay-drawer{position:fixed;top:0;right:0;bottom:0;width:min(540px,100vw);background:var(--panel);border-left:1px solid var(--line);box-shadow:-4px 0 18px rgba(0,0,0,.18);z-index:40;display:flex;flex-direction:column;overflow:hidden}
+.replay-drawer[hidden]{display:none}
+.replay-drawer-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line);background:var(--panel2)}
+.replay-drawer-head h2{margin:0;font-size:13px;letter-spacing:.04em;text-transform:none;color:var(--text)}
+.replay-drawer-body{flex:1;min-height:0;overflow:auto;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.replay-row{display:flex;gap:6px;align-items:center}
+.replay-row select{width:108px;flex-shrink:0}
+.replay-row input{flex:1;min-width:0;width:auto}
+.replay-hdr-list{display:flex;flex-direction:column;gap:6px}
+.replay-hdr-row{display:flex;gap:6px;align-items:center}
+.replay-hdr-row input{flex:1;min-width:0;width:auto}
+.replay-drawer textarea{width:100%;min-height:110px;resize:vertical}
+.replay-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding-top:4px}
+.replay-result-pre{margin:4px 0 0;padding:8px 10px;background:var(--panel2);border:1px solid var(--line);border-radius:4px;font-size:11.5px;line-height:1.45;overflow:auto;max-height:240px;white-space:pre-wrap;word-break:break-word}
 @media (max-width:900px){
   #scr-traffic{flex-direction:column}
   #log,#stats{flex:0 0 38%;border-right:none;border-bottom:1px solid var(--line);max-height:42%;min-height:120px}
@@ -174,6 +196,7 @@ footer{border-top:1px solid var(--line);background:var(--panel);padding:5px 16px
   <h1 id="title">protocol workbench</h1>
   <div class="strip">
     <span class="chip" id="conn">feed <b id="connState">loading…</b></span>
+    <span class="chip" id="connectorChip" hidden>connector <b id="connectorName"></b></span>
     <span class="chip">events <b id="count">0</b></span>
     <span class="chip">observations <b id="obsCount">0</b></span>
     <span class="chip diag">diagnostics <b id="diagCount">0</b></span>
@@ -181,8 +204,11 @@ footer{border-top:1px solid var(--line);background:var(--panel);padding:5px 16px
     <button id="pause" aria-pressed="false" title="Pause or resume auto-scroll">Auto-scroll</button>
     <button id="har">export HAR</button>
     <button id="exportJson">export JSON</button>
+    <button id="exportSanitized" type="button" title="Export a redacted JSONL capture safe to share">export sanitized</button>
     <button id="themeToggle" type="button" aria-label="Toggle color theme">Theme</button>
+    <span id="exportStatus" class="dl" role="status" aria-live="polite"></span>
   </div>
+  <div id="connectorBanner" class="state-banner" hidden role="status" aria-live="polite"></div>
   <nav aria-label="workbench screens">
     <a href="#/overview" data-screen="overview">Overview</a>
     <a href="#/traffic" data-screen="traffic">Traffic</a>
@@ -214,14 +240,16 @@ footer{border-top:1px solid var(--line);background:var(--panel);padding:5px 16px
   <section class="screen" id="scr-evidence" aria-label="evidence" hidden tabindex="-1"></section>
   <section class="screen" id="scr-mcp" aria-label="mcp" hidden tabindex="-1"></section>
 </main>
+<aside id="replayDrawer" class="replay-drawer" role="dialog" aria-modal="true" aria-labelledby="replayDrawerTitle" hidden></aside>
 <footer>screens: 1–7 · filter: / · raw drilldown retained on Traffic · plugin facets are data-only and never executed — logs are JSONL, schema shared with the capture tooling</footer>
 <script type="application/json" id="connector-assets">__CONNECTOR_ASSETS__</script>
+<script type="application/json" id="connector-presets">__CONNECTOR_PRESETS__</script>
 <script>
 "use strict";
 // ============================================================================
 // Store: raw wire events (live feed) + normalized observations (imported
-// plugin run reports). Facets are DATA ONLY: every value rendered through
-// esc(); nothing from the feed or a report is ever executed or injected.
+// plugin run reports). Facets are DATA ONLY: every value is rendered via
+// textContent / DOM nodes; nothing from the feed or a report is ever executed.
 // ============================================================================
 const events = [];
 const exchanges = {};      // id -> {req, responses:{side}, verdict, diags:[{sev,msg}]}
@@ -236,6 +264,21 @@ let loadError = "";
 let importState = "";        // last report import. A redraw must not erase it.
 let replayUnavailable = false;
 let assetsError = "";
+let connectorDismissed = false;
+let detectedPreset = null;
+let renderedBannerKey = "";
+const connectorPresets = (() => {
+  const el = document.getElementById("connector-presets");
+  const raw = el ? (el.textContent || "").trim() : "";
+  if (!raw || raw.startsWith("__")) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (error) {
+    assetsError = error instanceof Error ? error.message : String(error);
+    return [];
+  }
+})();
 const logEl = document.getElementById("log");
 const statsEl = document.getElementById("stats");
 const trafficBannerEl = document.getElementById("traffic-banner");
@@ -246,12 +289,37 @@ const wiretapVersion = (() => {
 })();
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const sevLabel = sev => (sev === "bad" || sev === "error") ? "Error" : (sev === "warn" || sev === "warning") ? "Warning" : "Info";
-// Escapes for BOTH text and quoted-attribute context: & < > " ' all covered
-// so a single helper is safe wherever untrusted capture or report data is
-// interpolated into innerHTML, including inside title="…" attributes.
-const esc = s => String(s)
-  .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
-  .replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+// Safe DOM element builder: all untrusted capture and report text is attached
+// via textContent / createTextNode — zero HTML string injection.
+function h(tag, attrs, ...children){
+  const node = document.createElement(tag);
+  if (attrs){
+    for (const [k, v] of Object.entries(attrs)){
+      if (v === undefined || v === null || v === false) continue;
+      if (k === "class") node.className = String(v);
+      else if (k === "text") node.textContent = String(v);
+      else if (k === "value") node.value = String(v);
+      else if (k === "disabled") node.disabled = Boolean(v);
+      else if (k === "selected") node.selected = Boolean(v);
+      else if (k === "hidden") node.hidden = Boolean(v);
+      else if (k === "style") node.setAttribute("style", String(v));
+      else if (k.startsWith("on") && typeof v === "function") node.addEventListener(k.slice(2), v);
+      else if (/^on/i.test(k)) continue;
+      else if (k === "dataset" && typeof v === "object"){
+        for (const [dk, dv] of Object.entries(v)) node.dataset[dk] = String(dv);
+      } else {
+        node.setAttribute(k, v === true ? "" : String(v));
+      }
+    }
+  }
+  const appendChild = (child) => {
+    if (child === undefined || child === null || child === false) return;
+    if (Array.isArray(child)){ for (const item of child) appendChild(item); return; }
+    node.appendChild(child instanceof Node ? child : document.createTextNode(String(child)));
+  };
+  for (const child of children) appendChild(child);
+  return node;
+}
 
 // ---- wire lint -------------------------------------------------------------
 // Shapes and rules are DATA, carried in the connector-assets element above and
@@ -360,9 +428,214 @@ function ruleFires(rule, ctx){
           (later.method === "tools/call" && later.params && later.params.name === "get_screen");
       });
     }
+    case "header_missing": {
+      const name = typeof params.name === "string" ? params.name : "";
+      if (!name) return false;
+      const side = typeof params.side === "string" ? params.side.toLowerCase() : "response";
+      if (isStdioCtx(ctx)) return false;
+      if (side === "request") { if (!ctx.req) return false; }
+      else { if (ctx.status === null && !ctx.respHeaders) return false; }
+      if (typeof params.when_status_min === "number" && (ctx.status === null || ctx.status < params.when_status_min)) return false;
+      if (typeof params.when_status_max === "number" && (ctx.status === null || ctx.status > params.when_status_max)) return false;
+      if (typeof params.when_path_prefix === "string" && params.when_path_prefix !== "") {
+        const reqPath = extractRequestPath(ctx.req && typeof ctx.req.path === "string" ? ctx.req.path : "");
+        if (!reqPath.startsWith(params.when_path_prefix)) return false;
+      }
+      if (typeof params.when_content_type === "string" && params.when_content_type !== "") {
+        const ctVal = sideHeaderValue(ctx, side, "content-type").toLowerCase();
+        if (!ctVal.includes(params.when_content_type.toLowerCase())) return false;
+      }
+      return sideHeaderValue(ctx, side, name).trim() === "";
+    }
+    case "header_matches": {
+      const name = typeof params.name === "string" ? params.name : "";
+      if (!name) return false;
+      const side = typeof params.side === "string" ? params.side.toLowerCase() : "response";
+      const val = sideHeaderLookup(ctx, side, name);
+      if (val === null) return false;
+      const lower = val.toLowerCase();
+      let checked = false;
+      if (typeof params.equals === "string") {
+        checked = true;
+        if (lower !== params.equals.toLowerCase()) return false;
+      }
+      if (typeof params.contains === "string") {
+        checked = true;
+        if (!lower.includes(params.contains.toLowerCase())) return false;
+      }
+      if (typeof params.not_contains === "string") {
+        checked = true;
+        if (lower.includes(params.not_contains.toLowerCase())) return false;
+      }
+      return checked;
+    }
+    case "cors_preflight_failed": {
+      if (!ctx.req || ctx.status === null) return false;
+      if (String(ctx.req.method || "").toUpperCase() !== "OPTIONS") return false;
+      const hasOrigin = sideHeaderValue(ctx, "request", "origin").trim() !== "";
+      const hasAcrm = sideHeaderValue(ctx, "request", "access-control-request-method").trim() !== "";
+      if (!hasOrigin || !hasAcrm) return false;
+      if (ctx.status >= 400) return true;
+      const allowOrigin = sideHeaderValue(ctx, "response", "access-control-allow-origin").trim() !== "";
+      const allowMethods = sideHeaderValue(ctx, "response", "access-control-allow-methods").trim() !== "";
+      return !allowOrigin || !allowMethods;
+    }
+    case "sse_buffered_stall": {
+      if (!ctx.respHeaders && !ctx.respRawHeaders) return false;
+      const ctVal = sideHeaderValue(ctx, "response", "content-type").toLowerCase();
+      if (!ctVal.includes("text/event-stream")) return false;
+      const enc = sideHeaderValue(ctx, "response", "content-encoding").toLowerCase();
+      if (["gzip", "br", "deflate", "zstd"].some(a => enc.includes(a))) return true;
+      if (params.require_no_buffering === true) {
+        if (sideHeaderValue(ctx, "response", "x-accel-buffering").trim().toLowerCase() !== "no") return true;
+      }
+      const floorMs = (typeof params.ms === "number" && Number.isFinite(params.ms)) ? params.ms : 1000;
+      return ctx.streamed === false && typeof ctx.ms === "number" && Number.isFinite(ctx.ms) && ctx.ms >= floorMs;
+    }
+    case "ws_upgrade_failed": {
+      if (!ctx.req || ctx.status === null) return false;
+      const upg = sideHeaderValue(ctx, "request", "upgrade").trim().toLowerCase();
+      return upg === "websocket" && ctx.status !== 101;
+    }
+    case "redirect_host_mismatch": {
+      if (!ctx.req || ctx.status === null) return false;
+      if (![301, 302, 303, 307, 308].includes(ctx.status)) return false;
+      const loc = sideHeaderValue(ctx, "response", "location").trim();
+      const locHost = extractHostFromUrl(loc);
+      if (!locHost) return false;
+      const reqHostRaw = sideHeaderValue(ctx, "request", "x-forwarded-host").trim() || sideHeaderValue(ctx, "request", "host").trim();
+      const reqHost = normalizeHost(reqHostRaw);
+      if (params.match_request_host === true && reqHost && reqHost !== locHost) return true;
+      return isLoopbackHost(locHost) && !!reqHost && !isLoopbackHost(reqHost);
+    }
+    case "graphql_errors_present": {
+      if (!isGraphqlCtx(ctx)) return false;
+      const obj = requestJsonRpc(ctx.body);
+      return !!obj && Array.isArray(obj.errors) && obj.errors.length > 0;
+    }
+    case "grpc_status_nonzero": {
+      if (!isGrpcCtx(ctx)) return false;
+      const codeRaw = sideHeaderValue(ctx, "response", "grpc-status").trim();
+      if (codeRaw !== "") {
+        if (/^[+-]?\d+$/.test(codeRaw)) return Number(codeRaw) !== 0;
+        return true;
+      }
+      return params.require_trailer === true && ctx.status === 200;
+    }
+    case "response_latency_at_least": {
+      if (isStdioCtx(ctx)) return false;
+      const floor = params.ms;
+      return typeof floor === "number" && Number.isFinite(floor) && floor >= 0 &&
+        typeof ctx.ms === "number" && Number.isFinite(ctx.ms) && ctx.ms >= floor;
+    }
+    case "request_body_too_large": {
+      if (ctx.status === 413) return true;
+      const maxBytes = params.max_bytes;
+      if (typeof maxBytes !== "number" || !Number.isFinite(maxBytes) || maxBytes < 0 || !ctx.req) return false;
+      const bodyBytes = typeof ctx.reqBody === "string" ? utf8ByteLen(ctx.reqBody) : 0;
+      const clRaw = sideHeaderValue(ctx, "request", "content-length").trim();
+      const clBytes = /^\d+$/.test(clRaw) ? Number(clRaw) : 0;
+      return Math.max(bodyBytes, clBytes) >= maxBytes;
+    }
     default:
       return false;
   }
+}
+function utf8ByteLen(str){
+  let bytes = 0;
+  for (let i = 0; i < str.length; i++){
+    const code = str.charCodeAt(i);
+    if (code <= 0x7f) bytes += 1;
+    else if (code <= 0x7ff) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff && i + 1 < str.length){
+      bytes += 4;
+      i++;
+    } else bytes += 3;
+  }
+  return bytes;
+}
+function extractRequestPath(raw){
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  const stripped = /^https?:\/\//i.test(trimmed)
+    ? (trimmed.replace(/^https?:\/\/[^/?#]+/i, "") || "/")
+    : trimmed;
+  return stripped.split(/[?#]/)[0];
+}
+function lookupRawHeaderOpt(rawHeaders, name){
+  if (!Array.isArray(rawHeaders)) return null;
+  const want = String(name).toLowerCase();
+  for (let i = rawHeaders.length - 1; i >= 0; i--){
+    const pair = rawHeaders[i];
+    if (Array.isArray(pair) && pair.length >= 2 && String(pair[0]).toLowerCase() === want)
+      return String(pair[1]);
+  }
+  return null;
+}
+function lookupHeaderOpt(headers, name){
+  if (!headers || typeof headers !== "object") return null;
+  const want = String(name).toLowerCase();
+  for (const k of Object.keys(headers)){
+    if (String(k).toLowerCase() === want){
+      const v = headers[k];
+      return typeof v === "string" ? v : (v === null || v === undefined ? "" : String(v));
+    }
+  }
+  return null;
+}
+function sideHeaderLookup(ctx, side, name){
+  if (side === "request"){
+    const raw = lookupRawHeaderOpt(ctx.reqRawHeaders, name);
+    return raw !== null ? raw : lookupHeaderOpt(ctx.reqHeaders, name);
+  }
+  const raw = lookupRawHeaderOpt(ctx.respRawHeaders, name);
+  return raw !== null ? raw : lookupHeaderOpt(ctx.respHeaders, name);
+}
+function sideHeaderValue(ctx, side, name){
+  const v = sideHeaderLookup(ctx, side, name);
+  return v === null ? "" : v;
+}
+function extractHostFromUrl(url){
+  if (typeof url !== "string") return "";
+  const m = url.match(/^https?:\/\/([^/?#]+)/i);
+  if (!m) return "";
+  const auth = m[1].split("@").pop();
+  return normalizeHost(auth);
+}
+function normalizeHost(raw){
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (trimmed.startsWith("[")){
+    const end = trimmed.indexOf("]");
+    return end > 0 ? trimmed.slice(0, end + 1).toLowerCase() : "";
+  }
+  return trimmed.split(":")[0].toLowerCase();
+}
+function isLoopbackHost(host){
+  return host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host === "::1" || host === "0.0.0.0";
+}
+function isStdioCtx(ctx){
+  if (ctx.req && typeof ctx.req.side === "string" && ["stdin", "stdout", "stdio"].includes(ctx.req.side.toLowerCase())) return true;
+  if (typeof ctx.respSide === "string" && ["stdin", "stdout", "stdio"].includes(ctx.respSide.toLowerCase())) return true;
+  if (ctx.req && typeof ctx.req.method === "string"){
+    const first = ctx.req.method.trim().split(/\s+/)[0].toUpperCase();
+    if (["MCP", "ACP", "JSON", "CODEX", "CLAUDE", "RPC", "NOTIFY"].includes(first)) return true;
+  }
+  return false;
+}
+function isGraphqlCtx(ctx){
+  if (!ctx.req) return false;
+  if (typeof ctx.req.path === "string" && extractRequestPath(ctx.req.path).toLowerCase().includes("graphql")) return true;
+  if (sideHeaderValue(ctx, "request", "content-type").toLowerCase().startsWith("application/graphql")) return true;
+  const reqObj = requestJsonRpc(ctx.reqBody);
+  return !!reqObj && typeof reqObj.query === "string" && reqObj.query.trim() !== "";
+}
+function isGrpcCtx(ctx){
+  const reqCt = sideHeaderValue(ctx, "request", "content-type").toLowerCase();
+  const respCt = sideHeaderValue(ctx, "response", "content-type").toLowerCase();
+  if (reqCt.startsWith("application/grpc") || respCt.startsWith("application/grpc")) return true;
+  return sideHeaderValue(ctx, "response", "grpc-status").trim() !== "";
 }
 function lookupHeader(headers, name){
   // Case-insensitive header lookup. Returns "" when the header is absent or
@@ -430,9 +703,16 @@ function lint(x, idx){
   const body = (r && typeof r.body === "string") ? r.body : "";
   const reqBody = (x.req && typeof x.req.body === "string") ? x.req.body : "";
   const reqHeaders = (x.req && x.req.headers && typeof x.req.headers === "object") ? x.req.headers : null;
+  const reqRawHeaders = (x.req && Array.isArray(x.req.raw_headers)) ? x.req.raw_headers : null;
+  const respHeaders = (r && r.headers && typeof r.headers === "object") ? r.headers : null;
+  const respRawHeaders = (r && Array.isArray(r.raw_headers)) ? r.raw_headers : null;
+  const respSide = (r && typeof r.side === "string") ? r.side : "";
+  const ms = (r && typeof r.ms === "number" && Number.isFinite(r.ms)) ? r.ms : null;
+  const streamed = (r && typeof r.streamed === "boolean") ? r.streamed : false;
   const ctx = {
     status, body, parsed: undefined, parsedOk: false, jsonGuard: false, outcome: null, reasons: [],
-    req: x.req || null, reqBody, reqHeaders,
+    req: x.req || null, reqBody, reqHeaders, reqRawHeaders,
+    respHeaders, respRawHeaders, respSide, ms, streamed,
     currentIdx: typeof idx === "number" ? idx : -1,
     allExchanges: order.map(id => exchanges[id]),
   };
@@ -505,24 +785,28 @@ function isJsonRpcError(resp){
 }
 
 // ---- JSON syntax highlighting ---------------------------------------------
-// Match tokens on the raw string first and HTML-escape every piece so quotes
-// stay intact for string matching and apostrophes never become &#39; numbers.
-function hljson(text){
+// Build DOM text and span nodes directly so untrusted JSON never parses as HTML.
+function hljsonNodes(text){
   const raw = String(text);
+  const frag = document.createDocumentFragment();
   const re = /("(?:[^"\\]|\\.)*")(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
-  let out = "";
   let last = 0;
   let match;
   while ((match = re.exec(raw)) !== null){
-    out += esc(raw.slice(last, match.index));
+    if (match.index > last) frag.appendChild(document.createTextNode(raw.slice(last, match.index)));
     const [token, str, colon, bool] = match;
-    if (str) out += colon ? `<span class="jk">${esc(str)}</span>${esc(colon)}` : `<span class="js">${esc(str)}</span>`;
-    else if (bool) out += `<span class="jb">${esc(bool)}</span>`;
-    else out += `<span class="jn">${esc(token)}</span>`;
+    if (str){
+      frag.appendChild(h("span", { class: colon ? "jk" : "js" }, str));
+      if (colon) frag.appendChild(document.createTextNode(colon));
+    } else if (bool){
+      frag.appendChild(h("span", { class: "jb" }, bool));
+    } else {
+      frag.appendChild(h("span", { class: "jn" }, token));
+    }
     last = re.lastIndex;
   }
-  out += esc(raw.slice(last));
-  return out;
+  if (last < raw.length) frag.appendChild(document.createTextNode(raw.slice(last)));
+  return frag;
 }
 function formatBody(body){
   if (!body) return { text: "(no body)", isJson: false, parseError: "" };
@@ -540,13 +824,16 @@ function formatBody(body){
     };
   }
 }
-function renderBodyHtml(body){
+function renderBodyNodes(body){
   const formatted = formatBody(body);
-  if (formatted.isJson) return hljson(formatted.text);
-  const note = formatted.parseError
-    ? `<span class="dl">[non-JSON body: ${esc(formatted.parseError)}]</span>\n`
-    : "";
-  return note + esc(formatted.text);
+  if (formatted.isJson) return hljsonNodes(formatted.text);
+  const frag = document.createDocumentFragment();
+  if (formatted.parseError){
+    frag.appendChild(h("span", { class: "dl" }, `[non-JSON body: ${formatted.parseError}]`));
+    frag.appendChild(document.createTextNode("\n"));
+  }
+  frag.appendChild(document.createTextNode(formatted.text));
+  return frag;
 }
 
 // ---- protocol decoders: H2, WebSocket, GraphQL, gRPC/Protobuf --------------
@@ -860,8 +1147,8 @@ function decodeGrpcPayload(bodyBase64){
 // The log routes serve capture bytes verbatim, on purpose: the capture is
 // byte-faithful evidence and the server does not rewrite it. So this is the
 // boundary that validates. A capture can come from anywhere, and a crafted
-// row can carry a string where the schema promises a number — which would
-// otherwise reach innerHTML through an attribute.
+// row can carry a string where the schema promises a number — reject early
+// before it reaches numeric calculations or DOM attributes.
 let malformedRows = 0;
 let lastMalformedError = "";
 // Finite number, or null. Rejects "1 onmouseover=…", NaN, Infinity, "", [].
@@ -1114,25 +1401,46 @@ function failureRows(){
 
 // ---- screens ---------------------------------------------------------------
 const SCREENS = ["overview","traffic","conversations","topology","failures","evidence","mcp"];
-function stateBannerHtml(){
+function stateBannerNodes(){
   const parts = [];
-  if (loadState === "error")
-    parts.push(`<div class="state-banner error" role="alert"><span>feed error: ${esc(loadError)} — showing whatever loaded</span> <button type="button" data-retry-feed>Retry</button></div>`);
-  else if (loadState === "loading")
-    parts.push(`<div class="state-banner" role="status">loading capture backlog…</div>`);
-  // A dropped row is a fact about the capture, so say so rather than showing a
-  // clean screen over a file that did not parse or did not type-check.
-  if (malformedRows)
-    parts.push(`<div class="state-banner warn" role="status" id="malformed-note" title="${esc(lastMalformedError)}">${malformedRows} malformed row(s) rejected at ingest — id, seq, status, and timing fields must be finite numbers</div>`);
-  if (assetsError)
-    parts.push(`<div class="state-banner warn" role="status">connector assets ignored: ${esc(assetsError)}</div>`);
-  return parts.join("");
+  if (loadState === "error"){
+    parts.push(h("div", { class: "state-banner error", role: "alert" },
+      h("span", null, `feed error: ${loadError} — showing whatever loaded`),
+      " ",
+      h("button", { type: "button", dataset: { retryFeed: "" } }, "Retry")
+    ));
+  } else if (loadState === "loading"){
+    parts.push(h("div", { class: "state-banner", role: "status" }, "loading capture backlog…"));
+  }
+  if (malformedRows){
+    parts.push(h("div", { class: "state-banner warn", role: "status", id: "malformed-note", title: lastMalformedError },
+      `${malformedRows} malformed row(s) rejected at ingest — id, seq, status, and timing fields must be finite numbers`
+    ));
+  }
+  if (assetsError){
+    parts.push(h("div", { class: "state-banner warn", role: "status" }, `connector assets ignored: ${assetsError}`));
+  }
+  return parts;
 }
-function filterHintHtml(){
-  if (!filter) return "";
-  return `<div class="state-banner" role="status">Filter “${esc(filter)}” applies to Traffic, Conversations, and Failures; this view shows all loaded records.</div>`;
+function filterHintNodes(){
+  if (!filter) return [];
+  return [h("div", { class: "state-banner", role: "status" },
+    `Filter “${filter}” applies to Traffic, Conversations, and Failures; this view shows all loaded records.`
+  )];
 }
-function emptyHtml(what){ return `<div class="empty">${esc(what)}</div>`; }
+function emptyNode(what){ return h("div", { class: "empty" }, what); }
+function tableWrapNode(headers, rows){
+  const thead = h("thead", null, h("tr", null, headers.map(([label, cls]) => h("th", cls ? { class: cls } : null, label))));
+  const tbody = h("tbody", null, rows);
+  return h("div", { class: "tablewrap" }, h("table", null, thead, tbody));
+}
+function cardNode(title, big, sub, extraCls){
+  return h("div", { class: extraCls ? `card ${extraCls}` : "card" },
+    h("h3", null, title),
+    h("div", { class: "big" }, big),
+    h("div", { class: "sub" }, sub)
+  );
+}
 
 function renderOverview(el){
   const by = sourceStats();
@@ -1151,21 +1459,43 @@ function renderOverview(el){
   const throughputSub = ms >= 100 ? "exchanges / s (capture span)" : "span < 0.1 s";
   const latencyBig = allTimes.length ? `${quant(allTimes,.5).toFixed(1)} ms` : "—";
   const latencySub = allTimes.length ? `median · p95 ${quant(allTimes,.95).toFixed(1)} ms` : "no HTTP latency samples";
-  const cards = [
-    `<div class="card"><h3>events</h3><div class="big">${events.length}</div><div class="sub">${plural(totalReq,"exchange","exchanges")} over ${(ms/1000).toFixed(1)} s</div></div>`,
-    `<div class="card"><h3>throughput</h3><div class="big">${throughputBig}</div><div class="sub">${throughputSub}</div></div>`,
-    `<div class="card"><h3>latency</h3><div class="big">${latencyBig}</div><div class="sub">${latencySub}</div></div>`,
-    `<div class="card ${errors? "bad":"ok"}"><h3>errors</h3><div class="big">${errors}</div><div class="sub">${errorSub}</div></div>`,
-    `<div class="card ${gaps.length? "warn":"ok"}"><h3>gap signals</h3><div class="big">${gaps.length}</div><div class="sub">evidence gaps + capture notes</div></div>`,
-    `<div class="card"><h3>observations</h3><div class="big">${observations.length}</div><div class="sub">${plural(reports.length,"plugin report","plugin reports")} imported</div></div>`,
-  ].join("");
-  const srcRows = Object.entries(by).map(([source,s]) =>
-    `<tr><td>${esc(source)}</td><td class="num">${s.reqs}</td><td class="num">${s.times.length?quant(s.times,.5).toFixed(1):"—"}</td><td class="num">${s.times.length?quant(s.times,.95).toFixed(1):"—"}</td><td class="num ${s.errors?"sev-bad":""}">${s.errors}</td><td class="num ${s.diags?"sev-warn":""}">${s.diags}</td></tr>`).join("");
-  const protoRows = Object.entries(proto).map(([p,s]) =>
-    `<tr><td>${esc(p)}</td><td class="num">${s.n}</td><td class="num ${s.errors?"sev-bad":""}">${s.errors}</td><td class="num ${s.gaps?"sev-warn":""}">${s.gaps}</td></tr>`).join("");
-  el.innerHTML = stateBannerHtml() + filterHintHtml() + `<div class="cards">${cards}</div>` +
-    `<h2>capture sources</h2><div class="tablewrap"><table><thead><tr><th>source</th><th class="num">exchanges</th><th class="num">med ms</th><th class="num">p95 ms</th><th class="num">errors</th><th class="num">diags</th></tr></thead><tbody>${srcRows || `<tr><td colspan="6">${events.length?"no paired exchanges":"no traffic yet"}</td></tr>`}</tbody></table></div>` +
-    `<h2>observed protocols (from plugin observations)</h2><div class="tablewrap"><table><thead><tr><th>protocol</th><th class="num">observations</th><th class="num">errors</th><th class="num">gaps</th></tr></thead><tbody>${protoRows || `<tr><td colspan="4">no observations imported — use Evidence → import report</td></tr>`}</tbody></table></div>`;
+  const cards = h("div", { class: "cards" },
+    cardNode("events", String(events.length), `${plural(totalReq,"exchange","exchanges")} over ${(ms/1000).toFixed(1)} s`),
+    cardNode("throughput", throughputBig, throughputSub),
+    cardNode("latency", latencyBig, latencySub),
+    cardNode("errors", String(errors), errorSub, errors ? "bad" : "ok"),
+    cardNode("gap signals", String(gaps.length), "evidence gaps + capture notes", gaps.length ? "warn" : "ok"),
+    cardNode("observations", String(observations.length), `${plural(reports.length,"plugin report","plugin reports")} imported`)
+  );
+  const srcRows = Object.entries(by).map(([source,s]) => h("tr", null,
+    h("td", null, source),
+    h("td", { class: "num" }, String(s.reqs)),
+    h("td", { class: "num" }, s.times.length ? quant(s.times,.5).toFixed(1) : "—"),
+    h("td", { class: "num" }, s.times.length ? quant(s.times,.95).toFixed(1) : "—"),
+    h("td", { class: s.errors ? "num sev-bad" : "num" }, String(s.errors)),
+    h("td", { class: s.diags ? "num sev-warn" : "num" }, String(s.diags))
+  ));
+  if (!srcRows.length){
+    srcRows.push(h("tr", null, h("td", { colspan: "6" }, events.length ? "no paired exchanges" : "no traffic yet")));
+  }
+  const protoRows = Object.entries(proto).map(([p,s]) => h("tr", null,
+    h("td", null, p),
+    h("td", { class: "num" }, String(s.n)),
+    h("td", { class: s.errors ? "num sev-bad" : "num" }, String(s.errors)),
+    h("td", { class: s.gaps ? "num sev-warn" : "num" }, String(s.gaps))
+  ));
+  if (!protoRows.length){
+    protoRows.push(h("tr", null, h("td", { colspan: "4" }, "no observations imported — use Evidence → import report")));
+  }
+  el.replaceChildren(
+    ...stateBannerNodes(),
+    ...filterHintNodes(),
+    cards,
+    h("h2", null, "capture sources"),
+    tableWrapNode([["source"],["exchanges","num"],["med ms","num"],["p95 ms","num"],["errors","num"],["diags","num"]], srcRows),
+    h("h2", null, "observed protocols (from plugin observations)"),
+    tableWrapNode([["protocol"],["observations","num"],["errors","num"],["gaps","num"]], protoRows)
+  );
 }
 
 function renderConversations(el){
@@ -1175,46 +1505,116 @@ function renderConversations(el){
     if (s.key.toLowerCase().includes(lower) || s.items.some(i => String(i.label).toLowerCase().includes(lower))) return true;
     return s.items.some(i => i.id !== undefined && exchanges[i.id] && exchangeMatchesFilter(exchanges[i.id]));
   });
-  if (!spans.length){ el.innerHTML = stateBannerHtml() + emptyHtml(filter ? "no conversations match the filter" : "no correlated spans yet — traffic pairs and imported observation correlations appear here"); return; }
-  el.innerHTML = stateBannerHtml() + `<div class="tablewrap"><table><thead><tr><th>correlation</th><th>kinds</th><th class="num">items</th><th>direction mix</th><th>lifecycle</th><th class="num">span ms</th></tr></thead><tbody>` +
-    spans.map((s,i) => {
-      const dirs = Object.entries(s.dirs).map(([d,n])=>`${esc(d.replace(/_to_/g,"→"))}×${n}`).join(" · ");
-      const states = [...s.states].filter(Boolean).map(esc).join(", ") || "—";
-      const width = s.last>s.first ? (s.last-s.first) : 0;
-      return `<tr class="rowlink" data-conv="${i}" tabindex="0" role="button" aria-expanded="false"><td>${esc(s.key)}</td><td>${[...s.kinds].map(esc).join("+")}</td><td class="num">${s.items.length}</td><td>${dirs||"—"}</td><td>${states}</td><td class="num">${width}</td></tr>` +
-        `<tr hidden data-convbody="${i}"><td colspan="6">${s.items.map(it=>`<div class="dl">${it.t!==undefined?`<span class="badge muted">t+${esc(it.t)}</span> `:""}${it.dir?`<span class="badge">${esc(it.dir.replace(/_to_/g,"→"))}</span> `:""}${esc(it.label)} <span class="badge muted">${esc(it.ref||"")}</span>${it.id?` <button data-goto="${esc(it.id)}">open in traffic</button>`:""}</div>`).join("")}</td></tr>`;
-    }).join("") + `</tbody></table></div>`;
-  el.querySelectorAll("tr[data-conv]").forEach(tr => {
-    const open = () => {
-      const body = el.querySelector(`tr[data-convbody="${tr.dataset.conv}"]`);
-      body.hidden = !body.hidden;
-      tr.setAttribute("aria-expanded", String(!body.hidden));
+  if (!spans.length){
+    el.replaceChildren(
+      ...stateBannerNodes(),
+      emptyNode(filter ? "no conversations match the filter" : "no correlated spans yet — traffic pairs and imported observation correlations appear here")
+    );
+    return;
+  }
+  const rows = [];
+  spans.forEach((s, i) => {
+    const dirs = Object.entries(s.dirs).map(([d,n])=>`${d.replace(/_to_/g,"→")}×${n}`).join(" · ");
+    const states = [...s.states].filter(Boolean).join(", ") || "—";
+    const width = s.last > s.first ? (s.last - s.first) : 0;
+    const bodyRow = h("tr", { hidden: true, dataset: { convbody: String(i) } },
+      h("td", { colspan: "6" }, s.items.map(it => {
+        const parts = [];
+        if (it.t !== undefined) parts.push(h("span", { class: "badge muted" }, `t+${it.t}`), " ");
+        if (it.dir) parts.push(h("span", { class: "badge" }, it.dir.replace(/_to_/g,"→")), " ");
+        parts.push(String(it.label), " ", h("span", { class: "badge muted" }, it.ref || ""));
+        if (it.id !== undefined && it.id !== null){
+          parts.push(" ", h("button", {
+            type: "button",
+            dataset: { goto: String(it.id) },
+            onclick: (ev) => { ev.stopPropagation(); gotoScreen("traffic", { sel: String(it.id) }); }
+          }, "open in traffic"));
+        }
+        return h("div", { class: "dl" }, parts);
+      }))
+    );
+    const toggle = () => {
+      bodyRow.hidden = !bodyRow.hidden;
+      headRow.setAttribute("aria-expanded", String(!bodyRow.hidden));
     };
-    tr.addEventListener("click", open);
-    tr.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " "){ ev.preventDefault(); open(); } });
+    const headRow = h("tr", {
+      class: "rowlink",
+      dataset: { conv: String(i) },
+      tabindex: "0",
+      role: "button",
+      "aria-expanded": "false",
+      onclick: toggle,
+      onkeydown: (ev) => { if (ev.key === "Enter" || ev.key === " "){ ev.preventDefault(); toggle(); } }
+    },
+      h("td", null, s.key),
+      h("td", null, [...s.kinds].join("+")),
+      h("td", { class: "num" }, String(s.items.length)),
+      h("td", null, dirs || "—"),
+      h("td", null, states),
+      h("td", { class: "num" }, String(width))
+    );
+    rows.push(headRow, bodyRow);
   });
-  el.querySelectorAll("button[data-goto]").forEach(b => b.addEventListener("click", ev => { ev.stopPropagation(); gotoScreen("traffic", { sel: b.dataset.goto }); }));
+  el.replaceChildren(
+    ...stateBannerNodes(),
+    tableWrapNode([["correlation"],["kinds"],["items","num"],["direction mix"],["lifecycle"],["span ms","num"]], rows)
+  );
 }
 
 function renderTopology(el){
   const actors = topologyActors();
   const tasks = taskFacets();
   const actorRows = actors.map(a => {
-    const links = a.links.map(l => {
-      const repeat = l.count > 1 ? ` <span class="badge muted">×${l.count}</span>` : "";
-      return l.mediated_by
-        ? `${esc(l.peer)} <span class="badge ok">via coordinator ${esc(l.mediated_by)}</span>${repeat}`
-        : `${esc(l.peer)} <span class="badge warn">claimed link — no coordinator mediation recorded</span>${repeat}`;
-    }).join("<br>");
-    const identity = [...a.identity].map(i => `<span class="badge ${i==="verified"?"ok":"warn"}">${esc(i)}</span>`).join(" ") || `<span class="badge muted">unstated</span>`;
-    return `<tr><td>${esc(a.node)}</td><td>${[...a.roles].map(esc).join(", ")}</td><td>${[...a.states].map(esc).join(", ")}</td><td>${identity}</td><td>${links||"—"}</td></tr>`;
-  }).join("");
-  const taskRows = tasks.map(t =>
-    `<tr><td>${esc(t.task)}</td><td>${[...t.states].map(esc).join(" → ")}</td><td>${[...t.repos].map(esc).join(", ")||"—"}</td><td>${[...t.lanes].map(esc).join(", ")||"—"}</td><td class="num">${t.n}</td></tr>`).join("");
-  el.innerHTML = stateBannerHtml() + filterHintHtml() +
-    `<h2>actors (from topology facets — relationships are coordinator-mediated or explicitly marked as claimed; nothing here implies unsupervised peer pairing)</h2>` +
-    `<div class="tablewrap"><table><thead><tr><th>node</th><th>roles</th><th>states</th><th>identity</th><th>relationships</th></tr></thead><tbody>${actorRows || `<tr><td colspan="5">no topology facets imported</td></tr>`}</tbody></table></div>` +
-    `<h2>tasks (from task facets)</h2><div class="tablewrap"><table><thead><tr><th>task</th><th>states</th><th>repository</th><th>lane</th><th class="num">facets</th></tr></thead><tbody>${taskRows || `<tr><td colspan="5">no task facets imported</td></tr>`}</tbody></table></div>`;
+    const linkChildren = [];
+    a.links.forEach((l, idx) => {
+      if (idx > 0) linkChildren.push(h("br"));
+      linkChildren.push(String(l.peer), " ");
+      if (l.mediated_by){
+        linkChildren.push(h("span", { class: "badge ok" }, `via coordinator ${l.mediated_by}`));
+      } else {
+        linkChildren.push(h("span", { class: "badge warn" }, "claimed link — no coordinator mediation recorded"));
+      }
+      if (l.count > 1) linkChildren.push(" ", h("span", { class: "badge muted" }, `×${l.count}`));
+    });
+    const idChildren = [];
+    const ids = [...a.identity];
+    if (ids.length){
+      ids.forEach((id, idx) => {
+        if (idx > 0) idChildren.push(" ");
+        idChildren.push(h("span", { class: `badge ${id === "verified" ? "ok" : "warn"}` }, id));
+      });
+    } else {
+      idChildren.push(h("span", { class: "badge muted" }, "unstated"));
+    }
+    return h("tr", null,
+      h("td", null, a.node),
+      h("td", null, [...a.roles].join(", ")),
+      h("td", null, [...a.states].join(", ")),
+      h("td", null, idChildren),
+      h("td", null, linkChildren.length ? linkChildren : "—")
+    );
+  });
+  if (!actorRows.length){
+    actorRows.push(h("tr", null, h("td", { colspan: "5" }, "no topology facets imported")));
+  }
+  const taskRows = tasks.map(t => h("tr", null,
+    h("td", null, t.task),
+    h("td", null, [...t.states].join(" → ")),
+    h("td", null, [...t.repos].join(", ") || "—"),
+    h("td", null, [...t.lanes].join(", ") || "—"),
+    h("td", { class: "num" }, String(t.n))
+  ));
+  if (!taskRows.length){
+    taskRows.push(h("tr", null, h("td", { colspan: "5" }, "no task facets imported")));
+  }
+  el.replaceChildren(
+    ...stateBannerNodes(),
+    ...filterHintNodes(),
+    h("h2", null, "actors (from topology facets — relationships are coordinator-mediated or explicitly marked as claimed; nothing here implies unsupervised peer pairing)"),
+    tableWrapNode([["node"],["roles"],["states"],["identity"],["relationships"]], actorRows),
+    h("h2", null, "tasks (from task facets)"),
+    tableWrapNode([["task"],["states"],["repository"],["lane"],["facets","num"]], taskRows)
+  );
 }
 
 function renderFailures(el){
@@ -1225,42 +1625,79 @@ function renderFailures(el){
     if (r.ref && r.ref.sel !== undefined && exchanges[r.ref.sel]) return exchangeMatchesFilter(exchanges[r.ref.sel]);
     return false;
   });
-  if (!rows.length){ el.innerHTML = stateBannerHtml() + emptyHtml(filter ? "no failures match the filter" : "no failures — errors, timeouts, gaps, policy kills, and plugin diagnostics appear here, highest priority first"); return; }
-  el.innerHTML = stateBannerHtml() + `<div class="tablewrap"><table><thead><tr><th>severity</th><th>kind</th><th>what</th><th>link</th></tr></thead><tbody>` +
-    rows.map(r => `<tr><td class="sev-${r.sev}">${esc(sevLabel(r.sev))}</td><td>${esc(r.kind)}</td><td>${esc(r.what)}</td><td>${r.ref?`<button data-goto="${esc(r.ref.sel)}">open in traffic</button>`:"—"}</td></tr>`).join("") +
-    `</tbody></table></div>`;
-  el.querySelectorAll("button[data-goto]").forEach(b => b.addEventListener("click", () => gotoScreen("traffic", { sel: b.dataset.goto })));
+  if (!rows.length){
+    el.replaceChildren(
+      ...stateBannerNodes(),
+      emptyNode(filter ? "no failures match the filter" : "no failures — errors, timeouts, gaps, policy kills, and plugin diagnostics appear here, highest priority first")
+    );
+    return;
+  }
+  const trs = rows.map(r => h("tr", null,
+    h("td", { class: `sev-${r.sev}` }, sevLabel(r.sev)),
+    h("td", null, r.kind),
+    h("td", null, r.what),
+    h("td", null, r.ref ? h("button", {
+      type: "button",
+      dataset: { goto: String(r.ref.sel) },
+      onclick: () => gotoScreen("traffic", { sel: String(r.ref.sel) })
+    }, "open in traffic") : "—")
+  ));
+  el.replaceChildren(
+    ...stateBannerNodes(),
+    tableWrapNode([["severity"],["kind"],["what"],["link"]], trs)
+  );
 }
 
 function renderEvidence(el){
-  const repBlocks = reports.map((r,i) => {
-    const plugin = r.plugin ? `${esc(r.plugin.name||"?")} <span class="badge muted">${esc((r.plugin.id||"?"))} v${esc(r.plugin.version||"?")}</span>` : `<span class="badge warn">no descriptor (handshake failed)</span>`;
-    const receipt = r.receipt ? `${esc(r.receipt.state)} · frames ${esc(r.receipt.processed_frames)} · observations ${esc(r.receipt.emitted_observations)} · diagnostics ${esc(r.receipt.diagnostics)}${r.receipt.reason?` · ${esc(r.receipt.reason)}`:""}` : "no lifecycle receipt";
-    return `<div class="card"><h3>report ${i+1}: ${esc(r.name)}</h3>` +
-      `<div class="dl">plugin: ${plugin}</div>` +
-      `<div class="dl">outcome: <span class="badge ${r.outcome==="complete"?"ok":"bad"}">${esc(r.outcome||"?")}</span>${r.failure?` — ${esc(r.failure)}`:""}</div>` +
-      `<div class="dl">source capture: ${esc(r.source_capture||"—")}</div>` +
-      `<div class="dl">receipt: ${receipt}</div>` +
-      (r.policy.length ? `<details class="raw"><summary>${plural(r.policy.length,"policy decision","policy decisions")}</summary><pre>${esc(r.policy.join("\n"))}</pre></details>` : `<div class="dl">no policy decisions recorded</div>`) +
-      `</div>`;
-  }).join("");
+  const repCards = reports.map((r, i) => {
+    const pluginChildren = r.plugin
+      ? [String(r.plugin.name || "?"), " ", h("span", { class: "badge muted" }, `${r.plugin.id || "?"} v${r.plugin.version || "?"}`)]
+      : [h("span", { class: "badge warn" }, "no descriptor (handshake failed)")];
+    const receipt = r.receipt
+      ? `${r.receipt.state} · frames ${r.receipt.processed_frames} · observations ${r.receipt.emitted_observations} · diagnostics ${r.receipt.diagnostics}${r.receipt.reason ? " · " + r.receipt.reason : ""}`
+      : "no lifecycle receipt";
+    return h("div", { class: "card" },
+      h("h3", null, `report ${i+1}: ${r.name}`),
+      h("div", { class: "dl" }, "plugin: ", pluginChildren),
+      h("div", { class: "dl" },
+        "outcome: ",
+        h("span", { class: `badge ${r.outcome === "complete" ? "ok" : "bad"}` }, r.outcome || "?"),
+        r.failure ? ` — ${r.failure}` : ""
+      ),
+      h("div", { class: "dl" }, `source capture: ${r.source_capture || "—"}`),
+      h("div", { class: "dl" }, `receipt: ${receipt}`),
+      r.policy.length
+        ? h("details", { class: "raw" },
+            h("summary", null, plural(r.policy.length, "policy decision", "policy decisions")),
+            h("pre", null, r.policy.join("\n"))
+          )
+        : h("div", { class: "dl" }, "no policy decisions recorded")
+    );
+  });
   const evRows = observations.map(o => {
     const ev = o.evidence || {};
-    return `<tr><td>${esc(o.id||"?")}</td><td>${esc(ev.source||"?")}<br><span class="badge muted">${esc(ev.source_schema||"?")}</span></td><td>${esc(ev.source_id||"—")}</td>` +
-      `<td><span class="badge ${ev.completeness==="complete"?"ok":"warn"}">${esc(ev.completeness||"?")}</span></td>` +
-      `<td><span class="badge ${ev.redaction==="none"?"muted":"warn"}">${esc(ev.redaction||"?")}</span></td>` +
-      `<td>${ev.hash_blake3?`<span class="badge muted" title="${esc(ev.hash_blake3)}">${esc(String(ev.hash_blake3).slice(0,12))}…</span>`:"—"}</td></tr>`;
-  }).join("");
-  el.innerHTML = stateBannerHtml() + filterHintHtml() +
-    `<div class="strip"><label for="importReport">import plugin run report (JSON, data-only — nothing is executed): </label>` +
-    `<input type="file" id="importReport" accept="application/json" aria-label="import plugin run report JSON"> <span id="importState" role="status" class="dl">${esc(importState)}</span></div>` +
-    (repBlocks ? `<div class="report-list">${repBlocks}</div>` : emptyHtml("no reports imported — run `genesis-wiretap plugin run … > report.json` and import it here")) +
-    `<h2>observation provenance (${observations.length})</h2>` +
-    `<div class="tablewrap"><table><thead><tr><th>observation</th><th>source</th><th>source id</th><th>completeness</th><th>redaction</th><th>hash</th></tr></thead><tbody>${evRows || `<tr><td colspan="6">no observations</td></tr>`}</tbody></table></div>` +
-    `<h2>export inputs</h2><div class="dl">HAR and JSON exports in the header operate on the currently loaded events and observations; the JSON export bundles events, observations, and report metadata for downstream evidence tooling.</div>`;
-  const input = el.querySelector("#importReport");
-  input.addEventListener("change", async () => {
-    const file = input.files && input.files[0];
+    return h("tr", null,
+      h("td", null, o.id || "?"),
+      h("td", null, ev.source || "?", h("br"), h("span", { class: "badge muted" }, ev.source_schema || "?")),
+      h("td", null, ev.source_id || "—"),
+      h("td", null, h("span", { class: `badge ${ev.completeness === "complete" ? "ok" : "warn"}` }, ev.completeness || "?")),
+      h("td", null, h("span", { class: `badge ${ev.redaction === "none" ? "muted" : "warn"}` }, ev.redaction || "?")),
+      h("td", null, ev.hash_blake3
+        ? h("span", { class: "badge muted", title: String(ev.hash_blake3) }, `${String(ev.hash_blake3).slice(0,12)}…`)
+        : "—")
+    );
+  });
+  if (!evRows.length){
+    evRows.push(h("tr", null, h("td", { colspan: "6" }, "no observations")));
+  }
+  const fileInput = h("input", {
+    type: "file",
+    id: "importReport",
+    accept: "application/json",
+    "aria-label": "import plugin run report JSON"
+  });
+  fileInput.addEventListener("change", async () => {
+    const file = fileInput.files && fileInput.files[0];
     if (!file) return;
     try {
       ingestReport(file.name, JSON.parse(await file.text()));
@@ -1270,6 +1707,23 @@ function renderEvidence(el){
     }
     renderScreen();
   });
+  el.replaceChildren(
+    ...stateBannerNodes(),
+    ...filterHintNodes(),
+    h("div", { class: "strip" },
+      h("label", { for: "importReport" }, "import plugin run report (JSON, data-only — nothing is executed): "),
+      fileInput,
+      " ",
+      h("span", { id: "importState", role: "status", class: "dl" }, importState)
+    ),
+    repCards.length
+      ? h("div", { class: "report-list" }, repCards)
+      : emptyNode("no reports imported — run `genesis-wiretap plugin run … > report.json` and import it here"),
+    h("h2", null, `observation provenance (${observations.length})`),
+    tableWrapNode([["observation"],["source"],["source id"],["completeness"],["redaction"],["hash"]], evRows),
+    h("h2", null, "export inputs"),
+    h("div", { class: "dl" }, "HAR and JSON exports in the header operate on the currently loaded events and observations; the JSON export bundles events, observations, and report metadata for downstream evidence tooling.")
+  );
 }
 
 // ---- 7th screen: MCP 2026 Active Invoker & OAuth Diagnostics ---------------
@@ -1363,70 +1817,149 @@ function oauthBadgeClass(status){
   return "muted";
 }
 
-function renderMcpOauthHtml(oauth){
-  if (!oauth) return "";
+function renderMcpOauthNodes(oauth){
+  if (!oauth) return [];
   const checks = Array.isArray(oauth.checks) ? oauth.checks : [];
-  const checkRows = checks.map(c =>
-    `<tr><td>${esc(c.id || "?")}</td><td><span class="badge ${oauthBadgeClass(c.status)}">${esc(c.status || "info")}</span></td><td>${esc(c.detail || "")}</td></tr>`
-  ).join("");
+  const checkRows = checks.map(c => h("tr", null,
+    h("td", null, c.id || "?"),
+    h("td", null, h("span", { class: `badge ${oauthBadgeClass(c.status)}` }, c.status || "info")),
+    h("td", null, c.detail || "")
+  ));
+  if (!checkRows.length){
+    checkRows.push(h("tr", null, h("td", { colspan: "3" }, "no checks")));
+  }
   const pkceText = oauth.pkce_s256 === true ? "S256" : (oauth.pkce_s256 === false ? "missing" : "unknown");
   const pkceCls = oauth.pkce_s256 === true ? "ok" : (oauth.pkce_s256 === false ? "bad" : "muted");
   const cimdText = oauth.cimd_supported === true ? "supported" : (oauth.cimd_supported === false ? "disabled" : "unadvertised");
-  return `<h2>OAuth 2.1 &amp; Session Diagnostics</h2>` +
-    `<div class="cards">` +
-    `<div class="card"><h3>probe status</h3><div class="big">${esc(oauth.status ?? "—")}</div><div class="sub">${esc(oauth.negotiated_protocol || "unnegotiated")}</div></div>` +
-    `<div class="card"><h3>session header</h3><div class="big">${oauth.session_id_issued ? "Issued" : "None"}</div><div class="sub">Mcp-Session-Id</div></div>` +
-    `<div class="card"><h3>PKCE</h3><div class="big"><span class="badge ${pkceCls}">${esc(pkceText)}</span></div><div class="sub">DCR: ${esc(oauth.dcr_endpoint || "none")} · CIMD: ${esc(cimdText)}</div></div>` +
-    `</div>` +
-    (oauth.www_authenticate ? `<div class="dl">WWW-Authenticate: <code>${esc(oauth.www_authenticate)}</code></div>` : "") +
-    (oauth.resource_metadata_url ? `<div class="dl">RFC 9728 metadata URL: <code>${esc(oauth.resource_metadata_url)}</code></div>` : "") +
-    `<div class="tablewrap" style="margin-top:8px"><table><thead><tr><th>check</th><th>status</th><th>detail</th></tr></thead><tbody>${checkRows || `<tr><td colspan="3">no checks</td></tr>`}</tbody></table></div>`;
+  const out = [
+    h("h2", null, "OAuth 2.1 & Session Diagnostics"),
+    h("div", { class: "cards" },
+      cardNode("probe status", String(oauth.status ?? "—"), oauth.negotiated_protocol || "unnegotiated"),
+      cardNode("session header", oauth.session_id_issued ? "Issued" : "None", "Mcp-Session-Id"),
+      cardNode("PKCE", h("span", { class: `badge ${pkceCls}` }, pkceText), `DCR: ${oauth.dcr_endpoint || "none"} · CIMD: ${cimdText}`)
+    ),
+  ];
+  if (oauth.www_authenticate) out.push(h("div", { class: "dl" }, "WWW-Authenticate: ", h("code", null, oauth.www_authenticate)));
+  if (oauth.resource_metadata_url) out.push(h("div", { class: "dl" }, "RFC 9728 metadata URL: ", h("code", null, oauth.resource_metadata_url)));
+  const tbl = tableWrapNode([["check"],["status"],["detail"]], checkRows);
+  tbl.style.marginTop = "8px";
+  out.push(tbl);
+  return out;
 }
 
-function renderMcpTabsHtml(inspect){
+function renderMcpTabsNodes(inspect){
   const tools = inspect && Array.isArray(inspect.tools) ? inspect.tools : [];
   const resources = inspect && Array.isArray(inspect.resources) ? inspect.resources : [];
   const prompts = inspect && Array.isArray(inspect.prompts) ? inspect.prompts : [];
-  const tabBtns = `<div class="mcp-tabs" role="tablist">` +
-    `<button type="button" data-mcp-tab="tools" class="${mcpState.activeTab === "tools" ? "active" : ""}" aria-pressed="${mcpState.activeTab === "tools"}">Tools (${tools.length})</button>` +
-    `<button type="button" data-mcp-tab="resources" class="${mcpState.activeTab === "resources" ? "active" : ""}" aria-pressed="${mcpState.activeTab === "resources"}">Resources (${resources.length})</button>` +
-    `<button type="button" data-mcp-tab="prompts" class="${mcpState.activeTab === "prompts" ? "active" : ""}" aria-pressed="${mcpState.activeTab === "prompts"}">Prompts (${prompts.length})</button>` +
-    `</div>`;
+  const makeTab = (id, label) => h("button", {
+    type: "button",
+    dataset: { mcpTab: id },
+    class: mcpState.activeTab === id ? "active" : "",
+    "aria-pressed": String(mcpState.activeTab === id),
+    onclick: () => { mcpState.activeTab = id; bumpMcpView(); }
+  }, label);
+  const tabBtns = h("div", { class: "mcp-tabs", role: "tablist" },
+    makeTab("tools", `Tools (${tools.length})`),
+    makeTab("resources", `Resources (${resources.length})`),
+    makeTab("prompts", `Prompts (${prompts.length})`)
+  );
   if (!inspect){
-    return tabBtns + emptyHtml("Click “Inspect Server” to negotiate MCP 2026 capabilities and list tools, resources, and prompts.");
+    return [tabBtns, emptyNode("Click “Inspect Server” to negotiate MCP 2026 capabilities and list tools, resources, and prompts.")];
   }
   if (mcpState.activeTab === "tools"){
-    if (!tools.length) return tabBtns + emptyHtml("Server advertised no tools.");
-    return tabBtns + `<div class="mcp-grid">` + tools.map((t, i) => {
+    if (!tools.length) return [tabBtns, emptyNode("Server advertised no tools.")];
+    const grid = h("div", { class: "mcp-grid" }, tools.map((t, i) => {
       const name = String(t.name || "");
       const savedArgs = mcpState.toolArgs[name] !== undefined ? mcpState.toolArgs[name] : "{}";
-      const schemaHtml = t.inputSchema ? `<details class="raw"><summary>inputSchema</summary><pre>${hljson(JSON.stringify(t.inputSchema, null, 2))}</pre></details>` : "";
-      return `<div class="card"><h3>tool: ${esc(name)}</h3>` +
-        (t.description ? `<div class="dl">${esc(t.description)}</div>` : "") +
-        schemaHtml +
-        `<textarea class="mcp-args" data-tool-args="${esc(name)}" aria-label="JSON arguments for ${esc(name)}">${esc(savedArgs)}</textarea>` +
-        `<button type="button" data-call-tool="${esc(name)}" data-tool-idx="${i}"${mcpState.busy ? " disabled" : ""}>Call Tool</button>` +
-        `</div>`;
-    }).join("") + `</div>`;
+      const ta = h("textarea", {
+        class: "mcp-args",
+        dataset: { toolArgs: name },
+        "aria-label": `JSON arguments for ${name}`,
+        value: savedArgs,
+        oninput: (ev) => { mcpState.toolArgs[name] = ev.target.value; }
+      });
+      return h("div", { class: "card" },
+        h("h3", null, `tool: ${name}`),
+        t.description ? h("div", { class: "dl" }, t.description) : null,
+        t.inputSchema ? h("details", { class: "raw" }, h("summary", null, "inputSchema"), h("pre", null, hljsonNodes(JSON.stringify(t.inputSchema, null, 2)))) : null,
+        ta,
+        h("button", {
+          type: "button",
+          dataset: { callTool: name, toolIdx: String(i) },
+          disabled: mcpState.busy,
+          onclick: () => {
+            const raw = (mcpState.toolArgs[name] || "{}").trim() || "{}";
+            try {
+              const parsed = JSON.parse(raw);
+              if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)){
+                mcpState.error = `Tool arguments for ${name} must be a JSON object`;
+                bumpMcpView();
+                return;
+              }
+              invokeMcp({ type: "call_tool", name, arguments: parsed });
+            } catch (error) {
+              mcpState.error = `Invalid JSON arguments for ${name}: ${error instanceof Error ? error.message : String(error)}`;
+              bumpMcpView();
+            }
+          }
+        }, "Call Tool")
+      );
+    }));
+    return [tabBtns, grid];
   }
   if (mcpState.activeTab === "resources"){
-    if (!resources.length) return tabBtns + emptyHtml("Server advertised no resources.");
-    return tabBtns + `<div class="tablewrap"><table><thead><tr><th>uri</th><th>name</th><th>mime</th><th>action</th></tr></thead><tbody>` +
-      resources.map(r =>
-        `<tr><td><code>${esc(r.uri || "")}</code></td><td>${esc(r.name || "—")}</td><td>${esc(r.mimeType || "—")}</td>` +
-        `<td><button type="button" data-read-resource="${esc(r.uri || "")}"${mcpState.busy ? " disabled" : ""}>Read Resource</button></td></tr>`
-      ).join("") + `</tbody></table></div>`;
+    if (!resources.length) return [tabBtns, emptyNode("Server advertised no resources.")];
+    const rRows = resources.map(r => h("tr", null,
+      h("td", null, h("code", null, r.uri || "")),
+      h("td", null, r.name || "—"),
+      h("td", null, r.mimeType || "—"),
+      h("td", null, h("button", {
+        type: "button",
+        dataset: { readResource: r.uri || "" },
+        disabled: mcpState.busy,
+        onclick: () => invokeMcp({ type: "read_resource", uri: r.uri || "" })
+      }, "Read Resource"))
+    ));
+    return [tabBtns, tableWrapNode([["uri"],["name"],["mime"],["action"]], rRows)];
   }
-  if (!prompts.length) return tabBtns + emptyHtml("Server advertised no prompts.");
-  return tabBtns + `<div class="mcp-grid">` + prompts.map(p => {
+  if (!prompts.length) return [tabBtns, emptyNode("Server advertised no prompts.")];
+  const pGrid = h("div", { class: "mcp-grid" }, prompts.map(p => {
     const name = String(p.name || "");
     const savedArgs = mcpState.promptArgs[name] !== undefined ? mcpState.promptArgs[name] : "{}";
-    return `<div class="card"><h3>prompt: ${esc(name)}</h3>` +
-      (p.description ? `<div class="dl">${esc(p.description)}</div>` : "") +
-      `<textarea class="mcp-args" data-prompt-args="${esc(name)}" aria-label="JSON arguments for prompt ${esc(name)}">${esc(savedArgs)}</textarea>` +
-      `<button type="button" data-get-prompt="${esc(name)}"${mcpState.busy ? " disabled" : ""}>Get Prompt</button>` +
-      `</div>`;
-  }).join("") + `</div>`;
+    const ta = h("textarea", {
+      class: "mcp-args",
+      dataset: { promptArgs: name },
+      "aria-label": `JSON arguments for prompt ${name}`,
+      value: savedArgs,
+      oninput: (ev) => { mcpState.promptArgs[name] = ev.target.value; }
+    });
+    return h("div", { class: "card" },
+      h("h3", null, `prompt: ${name}`),
+      p.description ? h("div", { class: "dl" }, p.description) : null,
+      ta,
+      h("button", {
+        type: "button",
+        dataset: { getPrompt: name },
+        disabled: mcpState.busy,
+        onclick: () => {
+          const raw = (mcpState.promptArgs[name] || "{}").trim() || "{}";
+          try {
+            const parsed = JSON.parse(raw);
+            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)){
+              mcpState.error = `Prompt arguments for ${name} must be a JSON object`;
+              bumpMcpView();
+              return;
+            }
+            invokeMcp({ type: "get_prompt", name, arguments: parsed });
+          } catch (error) {
+            mcpState.error = `Invalid JSON arguments for ${name}: ${error instanceof Error ? error.message : String(error)}`;
+            bumpMcpView();
+          }
+        }
+      }, "Get Prompt")
+    );
+  }));
+  return [tabBtns, pGrid];
 }
 
 function renderMcp(el){
@@ -1434,120 +1967,70 @@ function renderMcp(el){
   if (el.dataset.mcpVersion === String(mcpRenderVersion)) return;
   el.dataset.mcpVersion = String(mcpRenderVersion);
 
-  const errBanner = mcpState.error
-    ? `<div class="state-banner error" role="alert">${esc(mcpState.error)}</div>`
-    : "";
-  const busyBanner = mcpState.busy
-    ? `<div class="state-banner" role="status">Running MCP 2026 probe…</div>`
-    : "";
-  const inspectSummary = mcpState.inspect ? (() => {
+  const nodes = [...stateBannerNodes()];
+  if (mcpState.error) nodes.push(h("div", { class: "state-banner error", role: "alert" }, mcpState.error));
+  if (mcpState.busy) nodes.push(h("div", { class: "state-banner", role: "status" }, "Running MCP 2026 probe…"));
+
+  const protoSel = h("select", { id: "mcpProto", onchange: (ev) => { mcpState.protocolVersion = ev.target.value; } },
+    ["2025-11-25", "2026-07-28", "2025-06-18"].map(v => h("option", { value: v, selected: mcpState.protocolVersion === v }, v))
+  );
+  const bearerInput = h("input", {
+    type: "password",
+    id: "mcpBearer",
+    autocomplete: "off",
+    placeholder: "never persisted",
+    value: mcpState.bearerToken,
+    oninput: (ev) => { mcpState.bearerToken = ev.target.value; }
+  });
+  nodes.push(h("div", { class: "mcp-form" },
+    h("div", { class: "mcp-field", style: "flex:2 1 260px" },
+      h("label", { for: "mcpTarget" }, "Target MCP URL"),
+      h("input", { type: "text", id: "mcpTarget", value: mcpState.targetUrl, placeholder: "http://127.0.0.1:4096/mcp", oninput: (ev) => { mcpState.targetUrl = ev.target.value; } })
+    ),
+    h("div", { class: "mcp-field", style: "flex:0 1 150px" },
+      h("label", { for: "mcpProto" }, "Protocol Version"),
+      protoSel
+    ),
+    h("div", { class: "mcp-field" },
+      h("label", { for: "mcpSession" }, "Session ID"),
+      h("input", { type: "text", id: "mcpSession", value: mcpState.sessionId, placeholder: "optional Mcp-Session-Id", oninput: (ev) => { mcpState.sessionId = ev.target.value; } })
+    ),
+    h("div", { class: "mcp-field" },
+      h("label", { for: "mcpBearer" }, "Bearer Token (in-memory only)"),
+      bearerInput
+    ),
+    h("div", { class: "mcp-actions" },
+      h("button", { type: "button", id: "mcpInspectBtn", disabled: mcpState.busy, onclick: () => invokeMcp({ type: "inspect" }) }, "Inspect Server"),
+      h("button", { type: "button", id: "mcpOauthBtn", disabled: mcpState.busy, onclick: () => invokeMcp({ type: "diagnose_oauth" }) }, "OAuth & Session Diagnostics")
+    )
+  ));
+
+  if (mcpState.inspect){
     const info = mcpState.inspect.serverInfo || {};
-    return `<div class="cards">` +
-      `<div class="card ok"><h3>server</h3><div class="big">${esc(info.name || "MCP server")}</div><div class="sub">v${esc(info.version || "?")} · ${esc(mcpState.inspect.protocolVersion || mcpState.protocolVersion)}</div></div>` +
-      `<div class="card"><h3>session</h3><div class="big">${esc(mcpState.inspect.sessionId ? "Active" : "Stateless")}</div><div class="sub">${esc(mcpState.inspect.sessionId || "no Mcp-Session-Id")}</div></div>` +
-      `</div>`;
-  })() : "";
-  const invokePanel = mcpState.invokeResult ? (() => {
+    nodes.push(h("div", { class: "cards" },
+      cardNode("server", info.name || "MCP server", `v${info.version || "?"} · ${mcpState.inspect.protocolVersion || mcpState.protocolVersion}`, "ok"),
+      cardNode("session", mcpState.inspect.sessionId ? "Active" : "Stateless", mcpState.inspect.sessionId || "no Mcp-Session-Id")
+    ));
+  }
+  nodes.push(...renderMcpOauthNodes(mcpState.oauth));
+  nodes.push(...renderMcpTabsNodes(mcpState.inspect));
+  if (mcpState.invokeResult){
     const r = mcpState.invokeResult;
     const ms = typeof r.elapsed_ms === "number" && Number.isFinite(r.elapsed_ms) ? `${r.elapsed_ms.toFixed(1)} ms` : "—";
-    return `<h2>Last Invocation Result</h2>` +
-      `<div class="proto-head"><span class="badge ${r.ok ? "ok" : "bad"}">${r.ok ? "OK" : "ERROR"}</span> ` +
-      `<span class="badge muted">${esc(r.action || "call")}</span> ` +
-      (r.status !== null && r.status !== undefined ? `<span class="badge muted">HTTP ${esc(r.status)}</span> ` : "") +
-      `<span class="dl">${esc(ms)}</span></div>` +
-      `<pre class="mcp-result">${hljson(JSON.stringify(r.result, null, 2))}</pre>`;
-  })() : "";
-
-  el.innerHTML = stateBannerHtml() + errBanner + busyBanner +
-    `<div class="mcp-form">` +
-    `<div class="mcp-field" style="flex:2 1 260px"><label for="mcpTarget">Target MCP URL</label><input type="text" id="mcpTarget" value="${esc(mcpState.targetUrl)}" placeholder="http://127.0.0.1:4096/mcp"></div>` +
-    `<div class="mcp-field" style="flex:0 1 150px"><label for="mcpProto">Protocol Version</label><select id="mcpProto">` +
-      `<option value="2025-11-25"${mcpState.protocolVersion === "2025-11-25" ? " selected" : ""}>2025-11-25</option>` +
-      `<option value="2026-07-28"${mcpState.protocolVersion === "2026-07-28" ? " selected" : ""}>2026-07-28</option>` +
-      `<option value="2025-06-18"${mcpState.protocolVersion === "2025-06-18" ? " selected" : ""}>2025-06-18</option>` +
-    `</select></div>` +
-    `<div class="mcp-field"><label for="mcpSession">Session ID</label><input type="text" id="mcpSession" value="${esc(mcpState.sessionId)}" placeholder="optional Mcp-Session-Id"></div>` +
-    `<div class="mcp-field"><label for="mcpBearer">Bearer Token (in-memory only)</label><input type="password" id="mcpBearer" autocomplete="off" placeholder="never persisted"></div>` +
-    `<div class="mcp-actions">` +
-      `<button type="button" id="mcpInspectBtn"${mcpState.busy ? " disabled" : ""}>Inspect Server</button>` +
-      `<button type="button" id="mcpOauthBtn"${mcpState.busy ? " disabled" : ""}>OAuth &amp; Session Diagnostics</button>` +
-    `</div>` +
-    `</div>` +
-    inspectSummary +
-    renderMcpOauthHtml(mcpState.oauth) +
-    renderMcpTabsHtml(mcpState.inspect) +
-    invokePanel;
-
-  const targetInput = el.querySelector("#mcpTarget");
-  const protoSelect = el.querySelector("#mcpProto");
-  const sessionInput = el.querySelector("#mcpSession");
-  const bearerInput = el.querySelector("#mcpBearer");
-  if (targetInput) targetInput.addEventListener("input", ev => { mcpState.targetUrl = ev.target.value; });
-  if (protoSelect) protoSelect.addEventListener("change", ev => { mcpState.protocolVersion = ev.target.value; });
-  if (sessionInput) sessionInput.addEventListener("input", ev => { mcpState.sessionId = ev.target.value; });
-  if (bearerInput) {
-    bearerInput.value = mcpState.bearerToken;
-    bearerInput.addEventListener("input", ev => { mcpState.bearerToken = ev.target.value; });
+    nodes.push(
+      h("h2", null, "Last Invocation Result"),
+      h("div", { class: "proto-head" },
+        h("span", { class: `badge ${r.ok ? "ok" : "bad"}` }, r.ok ? "OK" : "ERROR"),
+        " ",
+        h("span", { class: "badge muted" }, r.action || "call"),
+        r.status !== null && r.status !== undefined ? [" ", h("span", { class: "badge muted" }, `HTTP ${r.status}`)] : null,
+        " ",
+        h("span", { class: "dl" }, ms)
+      ),
+      h("pre", { class: "mcp-result" }, hljsonNodes(JSON.stringify(r.result, null, 2)))
+    );
   }
-
-  const inspectBtn = el.querySelector("#mcpInspectBtn");
-  if (inspectBtn) inspectBtn.addEventListener("click", () => invokeMcp({ type: "inspect" }));
-  const oauthBtn = el.querySelector("#mcpOauthBtn");
-  if (oauthBtn) oauthBtn.addEventListener("click", () => invokeMcp({ type: "diagnose_oauth" }));
-
-  el.querySelectorAll("button[data-mcp-tab]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      mcpState.activeTab = btn.dataset.mcpTab;
-      bumpMcpView();
-    });
-  });
-  el.querySelectorAll("textarea[data-tool-args]").forEach(ta => {
-    ta.addEventListener("input", () => { mcpState.toolArgs[ta.dataset.toolArgs] = ta.value; });
-  });
-  el.querySelectorAll("textarea[data-prompt-args]").forEach(ta => {
-    ta.addEventListener("input", () => { mcpState.promptArgs[ta.dataset.promptArgs] = ta.value; });
-  });
-  el.querySelectorAll("button[data-call-tool]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      const name = btn.dataset.callTool;
-      const raw = (mcpState.toolArgs[name] || "{}").trim() || "{}";
-      try {
-        const parsed = JSON.parse(raw);
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)){
-          mcpState.error = `Tool arguments for ${name} must be a JSON object`;
-          bumpMcpView();
-          return;
-        }
-        invokeMcp({ type: "call_tool", name, arguments: parsed });
-      } catch (error) {
-        mcpState.error = `Invalid JSON arguments for ${name}: ${error instanceof Error ? error.message : String(error)}`;
-        bumpMcpView();
-      }
-    });
-  });
-  el.querySelectorAll("button[data-read-resource]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      invokeMcp({ type: "read_resource", uri: btn.dataset.readResource });
-    });
-  });
-  el.querySelectorAll("button[data-get-prompt]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      const name = btn.dataset.getPrompt;
-      const raw = (mcpState.promptArgs[name] || "{}").trim() || "{}";
-      try {
-        const parsed = JSON.parse(raw);
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)){
-          mcpState.error = `Prompt arguments for ${name} must be a JSON object`;
-          bumpMcpView();
-          return;
-        }
-        invokeMcp({ type: "get_prompt", name, arguments: parsed });
-      } catch (error) {
-        mcpState.error = `Invalid JSON arguments for ${name}: ${error instanceof Error ? error.message : String(error)}`;
-        bumpMcpView();
-      }
-    });
-  });
+  el.replaceChildren(...nodes);
 }
 
 // ---- structured query filter (parity with inspect/filter_expr.rs) ----------
@@ -1912,58 +2395,123 @@ function exchangeMatchesFilter(x){
   return candidates.some(ev => passesFilter(ev));
 }
 function statusClass(s){ return s >= 500 ? "st5" : s >= 400 ? "st4" : "st2"; }
-function rowHtml(e){
+function rowNode(e){
   const x = e.id !== undefined ? exchanges[e.id] : null;
   const stripe = x ? sevRank(x.diags) : "";
   const cls = stripe ? ` diag-${stripe}` : "";
   if (e.ev === "request"){
-    const badges = [];
-    if (e.http_version === "HTTP/2.0") badges.push(`<span class="badge ok">H2</span>`);
+    const bodyParts = [];
+    if (e.http_version === "HTTP/2.0") bodyParts.push(h("span", { class: "badge ok" }, "H2"), " ");
     if (x && Array.isArray(x.wsFrames) && x.wsFrames.length > 0)
-      badges.push(`<span class="badge">WS (${x.wsFrames.length} frames)</span>`);
-    const badgeHtml = badges.length ? badges.join(" ") + " " : "";
-    return `<div class="row req${cls}" role="option" data-id="${esc(e.id)}" data-seq="${esc(e.seq)}"><span class="seq">${esc(e.seq)}</span><span class="dir">→ REQ</span><span class="body">${badgeHtml}${esc(e.method)} ${esc(e.path)}</span></div>`;
+      bodyParts.push(h("span", { class: "badge" }, `WS (${x.wsFrames.length} frames)`), " ");
+    bodyParts.push(`${e.method} ${e.path}`);
+    return h("div", { class: `row req${cls}`, role: "option", dataset: { id: String(e.id), seq: String(e.seq) } },
+      h("span", { class: "seq" }, String(e.seq)),
+      h("span", { class: "dir" }, "→ REQ"),
+      h("span", { class: "body" }, bodyParts)
+    );
   }
   if (e.ev === "response"){
     const stdio = (x && isStdioExchange(x)) || isStdioEvent(e);
-    const sideLabel = esc(String(e.side || "").slice(0,4).toUpperCase());
+    const sideLabel = String(e.side || "").slice(0,4).toUpperCase();
     const msVal = typeof e.ms === "number" ? e.ms : 0;
     const bodyText = e.body === undefined || e.body === null ? "" : String(e.body);
-    const h2Badge = e.http_version === "HTTP/2.0" ? `<span class="badge ok">H2</span> ` : "";
     if (stdio){
       const err = isJsonRpcError(e) || e.status >= 400;
-      const msHtml = msVal > 0 ? `<span class="ms">${msVal.toFixed(1)} ms</span>` : "";
-      return `<div class="row ${esc(e.side)}${cls}" role="option" data-id="${esc(e.id)}" data-seq="${esc(e.seq)}"><span class="seq">${esc(e.seq)}</span><span class="dir">« ${sideLabel}</span><span class="body"><span class="${err?"st5":"st2"}">${err?"ERR":"OK"}</span> ${esc((bodyText||"(empty)").slice(0,160))}</span>${msHtml}</div>`;
+      return h("div", { class: `row ${e.side || ""}${cls}`, role: "option", dataset: { id: String(e.id), seq: String(e.seq) } },
+        h("span", { class: "seq" }, String(e.seq)),
+        h("span", { class: "dir" }, `« ${sideLabel}`),
+        h("span", { class: "body" },
+          h("span", { class: err ? "st5" : "st2" }, err ? "ERR" : "OK"),
+          " ",
+          (bodyText || "(empty)").slice(0, 160)
+        ),
+        msVal > 0 ? h("span", { class: "ms" }, `${msVal.toFixed(1)} ms`) : null
+      );
     }
-    return `<div class="row ${esc(e.side)}${cls}" role="option" data-id="${esc(e.id)}" data-seq="${esc(e.seq)}"><span class="seq">${esc(e.seq)}</span><span class="dir">« ${sideLabel}</span><span class="body">${h2Badge}<span class="${statusClass(e.status)}">${e.status}</span> ${esc((bodyText||"(stream)").slice(0,160))}</span><span class="ms">${msVal.toFixed(1)} ms</span></div>`;
+    const bodyChildren = [];
+    if (e.http_version === "HTTP/2.0") bodyChildren.push(h("span", { class: "badge ok" }, "H2"), " ");
+    bodyChildren.push(
+      h("span", { class: statusClass(e.status) }, String(e.status)),
+      " ",
+      (bodyText || "(stream)").slice(0, 160)
+    );
+    return h("div", { class: `row ${e.side || ""}${cls}`, role: "option", dataset: { id: String(e.id), seq: String(e.seq) } },
+      h("span", { class: "seq" }, String(e.seq)),
+      h("span", { class: "dir" }, `« ${sideLabel}`),
+      h("span", { class: "body" }, bodyChildren),
+      h("span", { class: "ms" }, `${msVal.toFixed(1)} ms`)
+    );
   }
   if (e.ev === "ws_frame"){
     const dir = e.side === "client" ? "→ WS" : "← WS";
     const preview = e.body === undefined || e.body === null ? "" : String(e.body).slice(0, 120);
     const bytesLabel = typeof e.len === "number" ? `${e.len} B` : "";
-    return `<div class="row ${esc(e.side || "server")}${cls}" role="option" data-id="${esc(e.id)}" data-seq="${esc(e.seq)}"><span class="seq">${esc(e.seq)}</span><span class="dir">${dir}</span><span class="body"><span class="badge">${esc(e.opcode || "frame")}</span> ${esc(bytesLabel)} ${esc(preview)}</span></div>`;
+    return h("div", { class: `row ${e.side || "server"}${cls}`, role: "option", dataset: { id: String(e.id), seq: String(e.seq) } },
+      h("span", { class: "seq" }, String(e.seq)),
+      h("span", { class: "dir" }, dir),
+      h("span", { class: "body" },
+        h("span", { class: "badge" }, e.opcode || "frame"),
+        ` ${bytesLabel} ${preview}`
+      )
+    );
   }
-  if (e.ev === "verdict")
-    return `<div class="row${cls}" role="option" data-id="${esc(e.id)}" data-seq="${esc(e.seq)}"><span class="seq">${esc(e.seq)}</span><span class="dir v ${esc(e.outcome)}">${e.outcome==="identical"?"✓":"✗"}</span><span class="body v ${esc(e.outcome)}">${esc(e.outcome)}${e.reasons&&e.reasons.length?": "+esc(e.reasons.join("; ")):""}</span></div>`;
-  if (e.ev === "note")
-    return `<div class="row note"><span class="seq">${esc(e.seq)}</span><span class="dir">· note</span><span class="body">${esc(e.text)}</span></div>`;
-  return "";
+  if (e.ev === "verdict"){
+    const reasonsText = e.reasons && e.reasons.length ? ": " + e.reasons.join("; ") : "";
+    return h("div", { class: `row${cls}`, role: "option", dataset: { id: String(e.id), seq: String(e.seq) } },
+      h("span", { class: "seq" }, String(e.seq)),
+      h("span", { class: `dir v ${e.outcome || ""}` }, e.outcome === "identical" ? "✓" : "✗"),
+      h("span", { class: `body v ${e.outcome || ""}` }, `${e.outcome || ""}${reasonsText}`)
+    );
+  }
+  if (e.ev === "note"){
+    return h("div", { class: "row note" },
+      h("span", { class: "seq" }, String(e.seq)),
+      h("span", { class: "dir" }, "· note"),
+      h("span", { class: "body" }, e.text || "")
+    );
+  }
+  return null;
+}
+function renderEmptyTrafficGuideNode(){
+  if (filter){
+    return h("div", { class: "empty-guide" },
+      h("h3", null, "No events match this filter"),
+      h("p", null, "Current filter: ", h("code", null, filter)),
+      h("div", { class: "qchips" }, h("button", { type: "button", class: "qchip", dataset: { clearFilter: "" } }, "Clear filter"))
+    );
+  }
+  const sampleCmd = `curl -i '${location.origin.replace(/'/g,"'\\''")}/health'`;
+  const chips = ["status>=400", "method:POST", "proto:graphql", "proto:ws"]
+    .map(q => h("button", { type: "button", class: "qchip", dataset: { quickFilter: q } }, q));
+  return h("div", { class: "empty-guide" },
+    h("h3", null, `Waiting for traffic on ${location.origin}`),
+    h("p", null, "Point your browser, app, or CLI at this address. Send a test request to confirm capture:"),
+    h("div", { class: "cmd-row" },
+      h("pre", null, sampleCmd),
+      h("button", { type: "button", dataset: { copyCmd: sampleCmd } }, "Copy curl")
+    ),
+    h("p", null, "Quick filters once traffic arrives:"),
+    h("div", { class: "qchips" }, chips)
+  );
 }
 function appendRow(e){
   if (!passesFilter(e)) return;
-  const html = rowHtml(e);
-  if (!html) return;
-  const div = document.createElement("div");
-  div.innerHTML = html;
-  const row = div.firstChild;
+  const row = rowNode(e);
+  if (!row) return;
+  const guide = logEl.querySelector(".empty-guide");
+  if (guide) guide.remove();
   if (row.dataset && row.dataset.id !== undefined)
     row.addEventListener("click", () => select(row.dataset.id));
   logEl.appendChild(row);
   if (autoscroll && screen === "traffic" && view === "log") logEl.scrollTop = logEl.scrollHeight;
 }
 function rerenderLog(){
-  logEl.innerHTML = "";
+  logEl.replaceChildren();
   for (const e of events) appendRow(e);
+  if (logEl.querySelectorAll(".row").length === 0){
+    logEl.replaceChildren(renderEmptyTrafficGuideNode());
+  }
   highlight();
 }
 function select(id){
@@ -1982,28 +2530,75 @@ function highlight(){
   });
   if (target) target.scrollIntoView({ block: "nearest" });
 }
-function paneText(resp, stdio){
-  if (!resp) return "—";
+function paneNodes(resp, stdio){
+  const frag = document.createDocumentFragment();
+  if (!resp){
+    frag.appendChild(document.createTextNode("—"));
+    return frag;
+  }
   const msVal = typeof resp.ms === "number" ? resp.ms : 0;
   if (stdio){
     const err = isJsonRpcError(resp) || resp.status >= 400;
     const head = `${err ? "JSON-RPC error" : "JSON-RPC reply"}${msVal > 0 ? " · " + msVal.toFixed(1) + " ms" : ""}\n\n`;
-    const hasHeaders = resp.headers && Object.keys(resp.headers).length > 0;
-    const hdr = hasHeaders ? `${hljson(JSON.stringify(resp.headers, null, 2))}\n\n` : "";
-    return head + hdr + renderBodyHtml(resp.body);
+    frag.appendChild(document.createTextNode(head));
+    if (resp.headers && Object.keys(resp.headers).length > 0){
+      frag.appendChild(hljsonNodes(JSON.stringify(resp.headers, null, 2)));
+      frag.appendChild(document.createTextNode("\n\n"));
+    }
+    frag.appendChild(renderBodyNodes(resp.body));
+    return frag;
   }
-  const head = `HTTP ${resp.status} · ${msVal.toFixed(1)} ms${resp.streamed ? " · streamed" : ""}\n${hljson(JSON.stringify(resp.headers || {}, null, 2))}\n\n`;
-  return head + renderBodyHtml(resp.body);
+  frag.appendChild(document.createTextNode(`HTTP ${resp.status} · ${msVal.toFixed(1)} ms${resp.streamed ? " · streamed" : ""}\n`));
+  frag.appendChild(hljsonNodes(JSON.stringify(resp.headers || {}, null, 2)));
+  frag.appendChild(document.createTextNode("\n\n"));
+  frag.appendChild(renderBodyNodes(resp.body));
+  return frag;
+}
+function shQuote(s){
+  return `'${String(s).replace(/'/g, "'\\''")}'`;
+}
+function filteredReqHeaders(x){
+  const out = Object.create(null);
+  for (const [k,v] of Object.entries((x.req && x.req.headers) || {})){
+    if (["host","content-length","connection"].includes(String(k).toLowerCase())) continue;
+    out[k] = String(v);
+  }
+  return out;
 }
 function curlFor(x){
   if (!x.req) return "";
-  const parts = [`curl -X ${x.req.method} '${location.origin}${x.req.path.replace(/'/g,"'\\''")}'`];
-  for (const [k,v] of Object.entries(x.req.headers||{})){
-    if (["host","content-length","connection"].includes(k)) continue;
-    parts.push(`-H '${k}: ${String(v).replace(/'/g,"'\\''")}'`);
+  const method = String(x.req.method || "GET");
+  const path = String(x.req.path || "");
+  const parts = [`curl -X ${shQuote(method)} ${shQuote(location.origin + path)}`];
+  for (const [k,v] of Object.entries(filteredReqHeaders(x))){
+    parts.push(`-H ${shQuote(`${k}: ${v}`)}`);
   }
-  if (x.req.body) parts.push(`-d '${x.req.body.replace(/'/g,"'\\''")}'`);
+  if (x.req.body !== undefined && x.req.body !== null && x.req.body !== "")
+    parts.push(`-d ${shQuote(String(x.req.body))}`);
   return parts.join(" \\\n  ");
+}
+function fetchFor(x){
+  if (!x.req) return "";
+  const url = `${location.origin}${String(x.req.path || "")}`;
+  const opts = { method: String(x.req.method || "GET") };
+  const headers = filteredReqHeaders(x);
+  if (Object.keys(headers).length > 0) opts.headers = headers;
+  if (x.req.body !== undefined && x.req.body !== null && x.req.body !== "")
+    opts.body = String(x.req.body);
+  return `const res = await fetch(${JSON.stringify(url)}, ${JSON.stringify(opts, null, 2)});\nconsole.log(res.status, await res.text());`;
+}
+function pythonFor(x){
+  if (!x.req) return "";
+  const url = `${location.origin}${String(x.req.path || "")}`;
+  const headers = filteredReqHeaders(x);
+  const lines = ["import requests", "", "res = requests.request("];
+  lines.push(`    ${JSON.stringify(String(x.req.method || "GET"))},`);
+  lines.push(`    ${JSON.stringify(url)},`);
+  if (Object.keys(headers).length > 0) lines.push(`    headers=${JSON.stringify(headers, null, 4)},`);
+  if (x.req.body !== undefined && x.req.body !== null && x.req.body !== "")
+    lines.push(`    data=${JSON.stringify(String(x.req.body))},`);
+  lines.push(")", "print(res.status_code, res.text)");
+  return lines.join("\n");
 }
 function renderProtoExtra(x, req, resp){
   const el = document.getElementById("protoExtra");
@@ -2013,6 +2608,35 @@ function renderProtoExtra(x, req, resp){
   const wsFrames = Array.isArray(x.wsFrames) ? x.wsFrames : [];
   if (wsFrames.length > 0 || (resp && resp.status === 101)){
     const clientFrames = wsFrames.filter(f => f.side === "client");
+    const wsReplayStatus = h("span", { id: "wsReplayStatus", role: "status", class: "dl", "aria-live": "polite" });
+    const wsReplayBtn = h("button", {
+      type: "button",
+      id: "wsReplayBtn",
+      disabled: clientFrames.length === 0,
+      onclick: async () => {
+        const framesPayload = clientFrames.map(f => ({ opcode: f.opcode || "text", body: f.body || "" }));
+        wsReplayStatus.textContent = "Replaying frames…";
+        try {
+          const res = await fetch(`/__wiretap/ws-replay?id=${encodeURIComponent(selected)}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ id: Number(selected), frames: framesPayload }),
+          });
+          const raw = (await res.text()).slice(0, 200).trim();
+          if (res.ok){
+            wsReplayStatus.textContent = `Replayed ${framesPayload.length} client frame(s)`;
+          } else if (res.status === 501){
+            wsReplayBtn.disabled = true;
+            wsReplayStatus.textContent = "WebSocket replay unavailable on this surface (501)";
+          } else {
+            wsReplayStatus.textContent = `WS replay failed: HTTP ${res.status}${raw ? " — " + raw : ""}`;
+          }
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error);
+          wsReplayStatus.textContent = `WS replay failed: ${reason}`;
+        }
+      }
+    }, `↻ Replay Client Frames (${clientFrames.length})`);
     const rows = wsFrames.map(f => {
       const dir = f.side === "client" ? "→" : "←";
       const idx = f.frame_index !== undefined ? f.frame_index : f.seq;
@@ -2020,100 +2644,242 @@ function renderProtoExtra(x, req, resp){
       const len = f.len !== undefined ? f.len : 0;
       const extra = f.close_code != null ? ` [code ${f.close_code}]` : "";
       const preview = (typeof f.body === "string" ? f.body.slice(0, 160) : "") + extra;
-      return `<tr><td class="num">${esc(idx)}</td><td>${dir}</td><td><span class="badge">${esc(f.opcode || "?")}</span></td><td>${masked}</td><td class="num">${esc(len)}</td><td>${esc(preview || "(empty)")}</td></tr>`;
-    }).join("");
-    blocks.push(
-      `<div class="proto-block">` +
-      `<div class="proto-head"><b>WebSocket Frames</b> <span class="badge">${wsFrames.length} frames</span> ` +
-      `<button type="button" id="wsReplayBtn"${clientFrames.length === 0 ? " disabled" : ""}>↻ Replay Client Frames (${clientFrames.length})</button> ` +
-      `<span id="wsReplayStatus" role="status" class="dl" aria-live="polite"></span></div>` +
-      `<div class="tablewrap"><table><thead><tr><th class="num">#</th><th>dir</th><th>opcode</th><th>masked</th><th class="num">bytes</th><th>payload</th></tr></thead><tbody>${rows || `<tr><td colspan="6">upgrade recorded; no frames captured yet</td></tr>`}</tbody></table></div>` +
-      `</div>`
-    );
+      return h("tr", null,
+        h("td", { class: "num" }, String(idx)),
+        h("td", null, dir),
+        h("td", null, h("span", { class: "badge" }, f.opcode || "?")),
+        h("td", null, masked),
+        h("td", { class: "num" }, String(len)),
+        h("td", null, preview || "(empty)")
+      );
+    });
+    if (!rows.length){
+      rows.push(h("tr", null, h("td", { colspan: "6" }, "upgrade recorded; no frames captured yet")));
+    }
+    blocks.push(h("div", { class: "proto-block" },
+      h("div", { class: "proto-head" },
+        h("b", null, "WebSocket Frames"),
+        h("span", { class: "badge" }, `${wsFrames.length} frames`),
+        wsReplayBtn,
+        wsReplayStatus
+      ),
+      tableWrapNode([["#","num"],["dir"],["opcode"],["masked"],["bytes","num"],["payload"]], rows)
+    ));
   }
 
   const gql = extractGraphqlInfo(req, resp);
   if (gql){
-    const fieldBadges = gql.rootFields.length
-      ? gql.rootFields.map(f => `<span class="badge">${esc(f)}</span>`).join(" ")
-      : `<span class="dl">(none detected)</span>`;
-    const varBadges = gql.variables.length
-      ? gql.variables.map(v => `<span class="badge muted">${esc(v.key)}: ${esc(v.type)}</span>`).join(" ")
-      : `<span class="dl">none</span>`;
-    const errHtml = gql.errors.length
-      ? `<div class="state-banner error" role="alert"><b>GraphQL errors (${gql.errors.length}):</b> ${gql.errors.map(er => esc(er && er.message ? er.message : JSON.stringify(er))).join(" · ")}</div>`
-      : "";
-    const parseNote = gql.parseError
-      ? `<div class="state-banner warn" role="status">GraphQL parse note: ${esc(gql.parseError)}</div>`
-      : "";
-    blocks.push(
-      `<div class="proto-block">` +
-      `<div class="proto-head"><b>GraphQL</b> <span class="badge ok">${esc(gql.operationType)}</span>` +
-      (gql.operationName ? ` <span class="badge">${esc(gql.operationName)}</span>` : "") + `</div>` +
-      errHtml + parseNote +
-      `<div class="dl">root fields: ${fieldBadges}</div>` +
-      `<div class="dl">variables: ${varBadges}</div>` +
-      `</div>`
-    );
+    const fieldNodes = gql.rootFields.length
+      ? gql.rootFields.flatMap((f, idx) => idx ? [" ", h("span", { class: "badge" }, f)] : [h("span", { class: "badge" }, f)])
+      : [h("span", { class: "dl" }, "(none detected)")];
+    const varNodes = gql.variables.length
+      ? gql.variables.flatMap((v, idx) => idx ? [" ", h("span", { class: "badge muted" }, `${v.key}: ${v.type}`)] : [h("span", { class: "badge muted" }, `${v.key}: ${v.type}`)])
+      : [h("span", { class: "dl" }, "none")];
+    blocks.push(h("div", { class: "proto-block" },
+      h("div", { class: "proto-head" },
+        h("b", null, "GraphQL"),
+        h("span", { class: "badge ok" }, gql.operationType),
+        gql.operationName ? h("span", { class: "badge" }, gql.operationName) : null
+      ),
+      gql.errors.length
+        ? h("div", { class: "state-banner error", role: "alert" },
+            h("b", null, `GraphQL errors (${gql.errors.length}):`),
+            " ",
+            gql.errors.map(er => er && er.message ? String(er.message) : JSON.stringify(er)).join(" · ")
+          )
+        : null,
+      gql.parseError ? h("div", { class: "state-banner warn", role: "status" }, `GraphQL parse note: ${gql.parseError}`) : null,
+      h("div", { class: "dl" }, "root fields: ", fieldNodes),
+      h("div", { class: "dl" }, "variables: ", varNodes)
+    ));
   }
 
   if (isGrpcExchange(req, resp)){
     const grpcSt = extractGrpcStatus(resp);
-    const stBadge = grpcSt
-      ? `<span class="badge ${grpcSt.ok ? "ok" : "bad"}">grpc-status ${esc(grpcSt.code)} ${esc(grpcSt.label)}</span>` +
-        (grpcSt.message ? ` <span class="dl">${esc(grpcSt.message)}</span>` : "")
-      : `<span class="badge muted">grpc-status pending/absent</span>`;
-    const reqDec = req && req.body_base64 ? decodeGrpcPayload(req.body_base64) : null;
-    const respDec = resp && resp.body_base64 ? decodeGrpcPayload(resp.body_base64) : null;
-    const reqTree = reqDec
-      ? (reqDec.ok
-          ? `<div class="dl">request protobuf (${esc(reqDec.frameLen)} B):</div><pre class="pb-tree">${esc(reqDec.text)}</pre>`
-          : `<div class="state-banner warn" role="status">request gRPC decode: ${esc(reqDec.error)}</div>`)
-      : `<div class="dl">request protobuf: no binary payload captured</div>`;
-    const respTree = respDec
-      ? (respDec.ok
-          ? `<div class="dl">response protobuf (${esc(respDec.frameLen)} B):</div><pre class="pb-tree">${esc(respDec.text)}</pre>`
-          : `<div class="state-banner warn" role="status">response gRPC decode: ${esc(respDec.error)}</div>`)
-      : `<div class="dl">response protobuf: no binary payload captured</div>`;
-    blocks.push(
-      `<div class="proto-block">` +
-      `<div class="proto-head"><b>gRPC / Protobuf</b> ${stBadge}</div>` +
-      reqTree + respTree +
-      `</div>`
-    );
+    const stNodes = grpcSt
+      ? [
+          h("span", { class: `badge ${grpcSt.ok ? "ok" : "bad"}` }, `grpc-status ${grpcSt.code} ${grpcSt.label}`),
+          grpcSt.message ? h("span", { class: "dl" }, grpcSt.message) : null,
+        ]
+      : [h("span", { class: "badge muted" }, "grpc-status pending/absent")];
+    const makePb = (label, ev) => {
+      const dec = ev && ev.body_base64 ? decodeGrpcPayload(ev.body_base64) : null;
+      if (!dec) return [h("div", { class: "dl" }, `${label} protobuf: no binary payload captured`)];
+      if (!dec.ok) return [h("div", { class: "state-banner warn", role: "status" }, `${label} gRPC decode: ${dec.error}`)];
+      return [
+        h("div", { class: "dl" }, `${label} protobuf (${dec.frameLen} B):`),
+        h("pre", { class: "pb-tree" }, dec.text)
+      ];
+    };
+    blocks.push(h("div", { class: "proto-block" },
+      h("div", { class: "proto-head" }, h("b", null, "gRPC / Protobuf"), ...stNodes),
+      ...makePb("request", req),
+      ...makePb("response", resp)
+    ));
   }
 
-  el.innerHTML = blocks.join("");
+  el.replaceChildren(...blocks);
+}
 
-  const wsReplayBtn = el.querySelector("#wsReplayBtn");
-  const wsReplayStatus = el.querySelector("#wsReplayStatus");
-  if (wsReplayBtn && wsReplayStatus){
-    wsReplayBtn.addEventListener("click", async () => {
-      const clientFrames = wsFrames
-        .filter(f => f.side === "client")
-        .map(f => ({ opcode: f.opcode || "text", body: f.body || "" }));
-      wsReplayStatus.textContent = "Replaying frames…";
-      try {
-        const res = await fetch(`/__wiretap/ws-replay?id=${encodeURIComponent(selected)}`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ id: Number(selected), frames: clientFrames }),
-        });
-        const raw = (await res.text()).slice(0, 200).trim();
-        if (res.ok){
-          wsReplayStatus.textContent = `Replayed ${clientFrames.length} client frame(s)`;
-        } else if (res.status === 501){
-          wsReplayBtn.disabled = true;
-          wsReplayStatus.textContent = "WebSocket replay unavailable on this surface (501)";
-        } else {
-          wsReplayStatus.textContent = `WS replay failed: HTTP ${res.status}${raw ? " — " + raw : ""}`;
-        }
-      } catch (error) {
-        const reason = error instanceof Error ? error.message : String(error);
-        wsReplayStatus.textContent = `WS replay failed: ${reason}`;
+// ---- Inline Edit & Replay Drawer (persistent outside #dhead) ---------------
+const replayDrawerEl = document.getElementById("replayDrawer");
+let replayDrawerOriginBtn = null;
+let replayDrawerBaseline = null;
+
+function isReplayDrawerOpen(){
+  return Boolean(replayDrawerEl && !replayDrawerEl.hidden);
+}
+
+function closeReplayDrawer(){
+  if (!replayDrawerEl) return;
+  replayDrawerEl.hidden = true;
+  const target = (replayDrawerOriginBtn && document.contains(replayDrawerOriginBtn))
+    ? replayDrawerOriginBtn
+    : document.getElementById("editReplayBtn");
+  if (target && typeof target.focus === "function"){
+    target.focus();
+  }
+}
+
+function openReplayDrawer(x, triggerBtn){
+  if (!replayDrawerEl || !x || !x.req) return;
+  replayDrawerOriginBtn = triggerBtn || null;
+  const initialHeaders = Object.entries(filteredReqHeaders(x));
+  const baseline = {
+    id: Number.isFinite(Number(selected)) ? Number(selected) : null,
+    method: String(x.req.method || "GET").toUpperCase(),
+    path: String(x.req.path || "/"),
+    headers: initialHeaders,
+    body: x.req.body === undefined || x.req.body === null ? "" : String(x.req.body),
+  };
+  replayDrawerBaseline = baseline;
+  renderReplayDrawerForm(baseline);
+  replayDrawerEl.hidden = false;
+  const pathInput = replayDrawerEl.querySelector("#erPath");
+  if (pathInput) pathInput.focus();
+}
+
+function renderReplayDrawerForm(state){
+  if (!replayDrawerEl) return;
+  const methods = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
+  if (!methods.includes(state.method)) methods.unshift(state.method);
+  const methodSel = h("select", { id: "erMethod", "aria-label": "HTTP method" },
+    methods.map(m => h("option", { value: m, selected: m === state.method }, m))
+  );
+  const pathInput = h("input", { id: "erPath", type: "text", value: state.path, placeholder: "/path?query=1", "aria-label": "Request path" });
+  const hdrList = h("div", { id: "erHeaders", class: "replay-hdr-list" });
+  const addHdrRow = (k, v) => {
+    const row = h("div", { class: "replay-hdr-row" });
+    const keyIn = h("input", { type: "text", placeholder: "Header name", value: k || "", "aria-label": "Header name" });
+    const valIn = h("input", { type: "text", placeholder: "Header value", value: v || "", "aria-label": "Header value" });
+    const rmBtn = h("button", { type: "button", onclick: () => row.remove() }, "Remove");
+    row.append(keyIn, valIn, rmBtn);
+    hdrList.appendChild(row);
+  };
+  for (const [k, v] of state.headers) addHdrRow(k, v);
+  if (!state.headers.length) addHdrRow("", "");
+  const bodyArea = h("textarea", { id: "erBody", "aria-label": "Request body", value: state.body, placeholder: "Optional request body" });
+  const statusEl = h("span", { id: "erStatus", class: "dl", role: "status", "aria-live": "polite" });
+  const resultBox = h("div", { id: "erResult", hidden: true });
+  const sendBtn = h("button", { type: "button", id: "erSend" }, "Send Replay");
+  sendBtn.addEventListener("click", async () => {
+    const hdrPairs = [];
+    hdrList.querySelectorAll(".replay-hdr-row").forEach(row => {
+      const inputs = row.querySelectorAll("input");
+      if (inputs.length >= 2){
+        const k = inputs[0].value.trim();
+        if (k) hdrPairs.push([k, inputs[1].value]);
       }
     });
-  }
+    const payload = {
+      id: state.id,
+      method: methodSel.value,
+      path: pathInput.value.trim(),
+      headers: hdrPairs,
+      body: bodyArea.value.length > 0 ? bodyArea.value : null,
+    };
+    sendBtn.disabled = true;
+    statusEl.textContent = "Sending replay…";
+    resultBox.hidden = true;
+    try {
+      const res = await fetch("/__wiretap/replay", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const rawText = await res.text();
+      if (res.status === 501){
+        replayUnavailable = true;
+        statusEl.textContent = "Replay unavailable on this surface (501) — use `proxy` or `workbench --replay-target URL`";
+      } else if (!res.ok){
+        statusEl.textContent = `Replay failed: HTTP ${res.status}${rawText ? " — " + rawText.slice(0, 200).trim() : ""}`;
+      } else {
+        let data = null;
+        try {
+          data = JSON.parse(rawText);
+        } catch (parseErr) {
+          statusEl.title = parseErr instanceof Error ? parseErr.message : String(parseErr);
+          data = null;
+        }
+        if (data && typeof data.status === "number"){
+          const msTxt = typeof data.ms === "number" && Number.isFinite(data.ms) ? `${data.ms.toFixed(1)} ms` : "—";
+          statusEl.textContent = `HTTP ${data.status} · ${msTxt}${data.truncated ? " (body truncated)" : ""}`;
+          const hdrLines = [];
+          if (Array.isArray(data.headers)){
+            for (const pair of data.headers){
+              if (Array.isArray(pair) && pair.length >= 2)
+                hdrLines.push(`${String(pair[0])}: ${String(pair[1])}`);
+            }
+          }
+          resultBox.replaceChildren(
+            h("div", { class: "proto-head" },
+              h("span", { class: `badge ${data.status >= 500 ? "bad" : data.status >= 400 ? "warn" : "ok"}` }, `HTTP ${data.status}`),
+              h("span", { class: "dl" }, msTxt)
+            ),
+            h("div", { class: "dl" }, "Response headers"),
+            h("pre", { class: "replay-result-pre" }, hdrLines.length ? hdrLines.join("\n") : "(none)"),
+            h("div", { class: "dl" }, "Response body"),
+            h("pre", { class: "replay-result-pre" }, renderBodyNodes(data.body || ""))
+          );
+          resultBox.hidden = false;
+        } else {
+          statusEl.textContent = `HTTP ${res.status}`;
+          resultBox.replaceChildren(h("pre", { class: "replay-result-pre" }, rawText));
+          resultBox.hidden = false;
+        }
+      }
+    } catch (error) {
+      statusEl.textContent = `Replay request failed: ${error instanceof Error ? error.message : String(error)}`;
+    }
+    sendBtn.disabled = false;
+  });
+
+  replayDrawerEl.replaceChildren(
+    h("div", { class: "replay-drawer-head" },
+      h("h2", { id: "replayDrawerTitle" }, "Edit & Replay"),
+      h("button", { type: "button", id: "erClose", "aria-label": "Close Edit and Replay drawer", onclick: closeReplayDrawer }, "Close (Esc)")
+    ),
+    h("div", { class: "replay-drawer-body" },
+      h("div", { class: "dl" }, "Method and path"),
+      h("div", { class: "replay-row" }, methodSel, pathInput),
+      h("div", { class: "dl" }, "Headers"),
+      hdrList,
+      h("div", null, h("button", { type: "button", onclick: () => addHdrRow("", "") }, "+ Add header")),
+      h("div", { class: "dl" }, "Body"),
+      bodyArea,
+      h("div", { class: "replay-actions" },
+        sendBtn,
+        h("button", { type: "button", id: "erReset", onclick: () => {
+          if (!replayDrawerBaseline) return;
+          renderReplayDrawerForm(replayDrawerBaseline);
+          const p = replayDrawerEl.querySelector("#erPath");
+          if (p) p.focus();
+        } }, "Reset"),
+        statusEl
+      ),
+      resultBox
+    )
+  );
 }
 
 function showDetail(){
@@ -2122,22 +2888,35 @@ function showDetail(){
   const req = x.req || {};
   const primary = primaryResponse(x);
   const stdio = isStdioExchange(x);
-  const protoBadges = [];
-  if (isHttp2Exchange(req, primary)) protoBadges.push(`<span class="badge ok">H2</span>`);
+  const dhead = document.getElementById("dhead");
+  const actionStatus = h("span", { id: "actionStatus", role: "status", class: "dl", "aria-live": "polite" });
+  const replayBtn = h("button", { id: "replayBtn", type: "button" }, "↻ replay");
+  const editReplayBtn = h("button", { id: "editReplayBtn", type: "button" }, "Edit & Replay");
+  const curlBtn = h("button", { id: "curlBtn", type: "button" }, "copy as curl");
+  const fetchBtn = h("button", { id: "fetchBtn", type: "button" }, "copy as fetch");
+  const pyBtn = h("button", { id: "pyBtn", type: "button" }, "copy as python");
+  const viewLogBtn = h("button", { id: "viewLog", type: "button", class: view === "log" ? "active" : "", "aria-pressed": String(view === "log") }, "log");
+  const viewStatsBtn = h("button", { id: "viewStats", type: "button", class: view === "stats" ? "active" : "", "aria-pressed": String(view === "stats") }, "stats");
+
+  const headParts = [h("b", null, `${req.method || "?"} ${req.path || "?"}`)];
+  if (isHttp2Exchange(req, primary)) headParts.push(" ", h("span", { class: "badge ok" }, "H2"));
   if (Array.isArray(x.wsFrames) && x.wsFrames.length > 0)
-    protoBadges.push(`<span class="badge">WS (${x.wsFrames.length} frames)</span>`);
-  if (extractGraphqlInfo(req, primary) !== null) protoBadges.push(`<span class="badge">GraphQL</span>`);
-  if (isGrpcExchange(req, primary)) protoBadges.push(`<span class="badge">gRPC</span>`);
-  const badgeStr = protoBadges.length ? " " + protoBadges.join(" ") : "";
-  const verdict = x.verdict ? ` <span class="v ${esc(x.verdict.outcome)}">${x.verdict.outcome==="identical"?"✓ identical":"✗ "+esc(x.verdict.outcome)}</span>` : "";
-  const diags = x.diags.map(d=>`<div class="diagline ${esc(d.sev)}">◆ ${esc(d.msg)}</div>`).join("");
-  document.getElementById("dhead").innerHTML =
-    `<b>${esc(req.method||"?")} ${esc(req.path||"?")}</b>${badgeStr}${verdict} ` +
-    `<button id="replayBtn">↻ replay</button> <button id="curlBtn">copy as curl</button> ` +
-    `<button id="viewLog" class="${view==="log"?"active":""}" aria-pressed="${view==="log"}">log</button> <button id="viewStats" class="${view==="stats"?"active":""}" aria-pressed="${view==="stats"}">stats</button>` +
-    ` <span id="actionStatus" role="status" class="dl" aria-live="polite"></span>` +
-    diags +
-    (req.body ? `<div class="dl">req body: ${esc(req.body.slice(0,200))}</div>` : "");
+    headParts.push(" ", h("span", { class: "badge" }, `WS (${x.wsFrames.length} frames)`));
+  if (extractGraphqlInfo(req, primary) !== null) headParts.push(" ", h("span", { class: "badge" }, "GraphQL"));
+  if (isGrpcExchange(req, primary)) headParts.push(" ", h("span", { class: "badge" }, "gRPC"));
+  if (x.verdict){
+    headParts.push(" ", h("span", { class: `v ${x.verdict.outcome}` },
+      x.verdict.outcome === "identical" ? "✓ identical" : `✗ ${x.verdict.outcome}`
+    ));
+  }
+  headParts.push(" ", replayBtn, " ", editReplayBtn, " ", curlBtn, " ", fetchBtn, " ", pyBtn, " ", viewLogBtn, " ", viewStatsBtn, " ", actionStatus);
+  for (const d of x.diags){
+    headParts.push(h("div", { class: `diagline ${d.sev}` }, `◆ ${d.msg}`));
+  }
+  if (req.body){
+    headParts.push(h("div", { class: "dl" }, `req body: ${String(req.body).slice(0, 200)}`));
+  }
+  dhead.replaceChildren(...headParts);
   wireViewButtons();
   renderProtoExtra(x, req, primary);
   const sides = Object.keys(x.responses);
@@ -2145,15 +2924,21 @@ function showDetail(){
   document.getElementById("pheadA").textContent = dual ? "side a" : (stdio ? "Client" : "request");
   document.getElementById("pheadB").textContent = dual ? "side b" : (stdio ? "Server" : "upstream response");
   const hasReqHeaders = req.headers && Object.keys(req.headers).length > 0;
-  document.getElementById("preA").innerHTML = dual ? paneText(x.responses["a"], stdio) :
-    ((stdio && !hasReqHeaders) ? renderBodyHtml(req.body) :
-      hljson(JSON.stringify(req.headers||{}, null, 2)) + "\n\n" + renderBodyHtml(req.body));
-  document.getElementById("preB").innerHTML = dual
-    ? paneText(x.responses["b"], stdio)
-    : paneText(x.responses["upstream"] || x.responses["server"] || x.responses["client"], stdio);
-  const actionStatus = document.getElementById("actionStatus");
-  const replayBtn = document.getElementById("replayBtn");
-  const curlBtn = document.getElementById("curlBtn");
+  const preA = document.getElementById("preA");
+  const preB = document.getElementById("preB");
+  if (dual){
+    preA.replaceChildren(paneNodes(x.responses["a"], stdio));
+    preB.replaceChildren(paneNodes(x.responses["b"], stdio));
+  } else {
+    const reqFrag = document.createDocumentFragment();
+    if (!(stdio && !hasReqHeaders)){
+      reqFrag.appendChild(hljsonNodes(JSON.stringify(req.headers || {}, null, 2)));
+      reqFrag.appendChild(document.createTextNode("\n\n"));
+    }
+    reqFrag.appendChild(renderBodyNodes(req.body));
+    preA.replaceChildren(reqFrag);
+    preB.replaceChildren(paneNodes(x.responses["upstream"] || x.responses["server"] || x.responses["client"], stdio));
+  }
   if (replayUnavailable){
     replayBtn.disabled = true;
     replayBtn.title = "Replay unavailable on this surface";
@@ -2161,38 +2946,72 @@ function showDetail(){
   replayBtn.onclick = async () => {
     actionStatus.textContent = "Replaying…";
     try {
-      const res = await fetch(`/__wiretap/replay?id=${encodeURIComponent(selected)}`, { method: "POST" });
-      const raw = (await res.text()).slice(0, 200).trim();
+      let res = await fetch(`/__wiretap/replay?id=${encodeURIComponent(selected)}`, { method: "POST" });
+      let raw = await res.text();
+      if (res.status === 400 && x.req && !stdio){
+        const payload = {
+          id: Number.isFinite(Number(selected)) ? Number(selected) : null,
+          method: String(x.req.method || "GET").toUpperCase(),
+          path: String(x.req.path || "/"),
+          headers: Object.entries(filteredReqHeaders(x)),
+          body: x.req.body === undefined || x.req.body === null ? null : String(x.req.body),
+        };
+        res = await fetch("/__wiretap/replay", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        raw = await res.text();
+      }
+      const trimmed = raw.slice(0, 200).trim();
       if (res.ok){
-        actionStatus.textContent = "Replayed";
+        let summary = "Replayed";
+        try {
+          const parsed = raw ? JSON.parse(raw) : null;
+          if (parsed && typeof parsed.status === "number"){
+            const msTxt = typeof parsed.ms === "number" && Number.isFinite(parsed.ms)
+              ? ` · ${parsed.ms.toFixed(1)} ms`
+              : "";
+            summary = `Replayed · HTTP ${parsed.status}${msTxt}`;
+          }
+        } catch (_ignored) {
+          summary = "Replayed";
+        }
+        actionStatus.textContent = summary;
       } else if (res.status === 501){
         replayUnavailable = true;
         replayBtn.disabled = true;
         replayBtn.title = "Replay unavailable on this surface";
         actionStatus.textContent = "Replay unavailable on this surface (501)";
       } else {
-        actionStatus.textContent = `Replay failed: HTTP ${res.status}${raw ? " — " + raw : ""}`;
+        actionStatus.textContent = `Replay failed: HTTP ${res.status}${trimmed ? " — " + trimmed : ""}`;
       }
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       actionStatus.textContent = `Replay failed: ${reason}`;
     }
   };
-  if (stdio){
-    curlBtn.disabled = true;
-    curlBtn.title = "Not an HTTP request";
+  const copySnippet = async (text, label) => {
+    try {
+      if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function")
+        throw new Error("clipboard API unavailable");
+      await navigator.clipboard.writeText(text);
+      actionStatus.textContent = `Copied ${label}`;
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      actionStatus.textContent = `Copy failed: ${reason}`;
+    }
+  };
+  if (stdio || !x.req){
+    for (const btn of [editReplayBtn, curlBtn, fetchBtn, pyBtn]){
+      btn.disabled = true;
+      btn.title = "Not an HTTP request";
+    }
   } else {
-    curlBtn.onclick = async () => {
-      try {
-        if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function")
-          throw new Error("clipboard API unavailable");
-        await navigator.clipboard.writeText(curlFor(x));
-        actionStatus.textContent = "Copied";
-      } catch (error) {
-        const reason = error instanceof Error ? error.message : String(error);
-        actionStatus.textContent = `Copy failed: ${reason}`;
-      }
-    };
+    editReplayBtn.onclick = () => openReplayDrawer(x, editReplayBtn);
+    curlBtn.onclick = () => copySnippet(curlFor(x), "cURL");
+    fetchBtn.onclick = () => copySnippet(fetchFor(x), "fetch");
+    pyBtn.onclick = () => copySnippet(pythonFor(x), "Python");
   }
 }
 function renderStats(){
@@ -2212,13 +3031,26 @@ function renderStats(){
     }
     a.diags += x.diags.filter(d=>d.sev!=="info").length;
   }
-  const rows = Object.entries(agg).sort((a,b)=>b[1].n-a[1].n).map(([path,a]) =>
-    `<tr><td>${esc(path)}</td><td class="num">${a.n}</td><td class="num">${a.times.length?quant(a.times,.5).toFixed(1):"—"}</td><td class="num">${a.times.length?quant(a.times,.95).toFixed(1):"—"}</td>` +
-    `<td>${Object.entries(a.statuses).map(([s,n])=>`<span class="${s==="ERR"?"st5":s==="OK"?"st2":statusClass(+s)}">${esc(s)}×${n}</span>`).join(" ")}</td>` +
-    `<td class="num">${a.diags||""}</td></tr>`).join("");
-  statsEl.innerHTML = rows
-    ? `<div class="tablewrap"><table><thead><tr><th>path</th><th class="num">reqs</th><th class="num">med ms</th><th class="num">p95 ms</th><th>statuses</th><th class="num">diags</th></tr></thead><tbody>${rows}</tbody></table></div>`
-    : `<div class="empty">${filter ? "no paths match the filter" : "no traffic yet"}</div>`;
+  const rows = Object.entries(agg).sort((a,b)=>b[1].n-a[1].n).map(([path,a]) => {
+    const statusSpans = [];
+    Object.entries(a.statuses).forEach(([s,n], idx) => {
+      if (idx > 0) statusSpans.push(" ");
+      statusSpans.push(h("span", { class: s==="ERR" ? "st5" : s==="OK" ? "st2" : statusClass(+s) }, `${s}×${n}`));
+    });
+    return h("tr", null,
+      h("td", null, path),
+      h("td", { class: "num" }, String(a.n)),
+      h("td", { class: "num" }, a.times.length ? quant(a.times,.5).toFixed(1) : "—"),
+      h("td", { class: "num" }, a.times.length ? quant(a.times,.95).toFixed(1) : "—"),
+      h("td", null, statusSpans),
+      h("td", { class: "num" }, a.diags ? String(a.diags) : "")
+    );
+  });
+  if (rows.length){
+    statsEl.replaceChildren(tableWrapNode([["path"],["reqs","num"],["med ms","num"],["p95 ms","num"],["statuses"],["diags","num"]], rows));
+  } else {
+    statsEl.replaceChildren(emptyNode(filter ? "no paths match the filter" : "no traffic yet"));
+  }
 }
 function setView(v){
   view = v;
@@ -2317,7 +3149,8 @@ function scheduleRender(){
 }
 function renderScreen(){
   refreshChips();
-  if (trafficBannerEl) trafficBannerEl.innerHTML = stateBannerHtml();
+  updateConnectorUi();
+  if (trafficBannerEl) trafficBannerEl.replaceChildren(...stateBannerNodes());
   if (screen === "overview") renderOverview(document.getElementById("scr-overview"));
   else if (screen === "conversations") renderConversations(document.getElementById("scr-conversations"));
   else if (screen === "topology") renderTopology(document.getElementById("scr-topology"));
@@ -2325,6 +3158,184 @@ function renderScreen(){
   else if (screen === "evidence") renderEvidence(document.getElementById("scr-evidence"));
   else if (screen === "mcp") renderMcp(document.getElementById("scr-mcp"));
   else if (screen === "traffic" && view === "stats") renderStats();
+}
+
+function matchPresetHost(pat, host){
+  const p = String(pat || "").trim().toLowerCase();
+  const h = String(host || "").trim().toLowerCase();
+  if (!p || !h) return false;
+  if (p.startsWith("*.")){
+    const suffix = p.slice(2);
+    return h === suffix || h.endsWith("." + suffix);
+  }
+  return h === p;
+}
+function detectBestPreset(){
+  if (assets.id !== null || connectorDismissed || !connectorPresets.length || !events.length) return null;
+  const hosts = new Set(), paths = new Set(), cts = new Set(), hdrs = [];
+  let hasGraphqlBody = false;
+  const cap = Math.min(events.length, 256);
+  for (let i = 0; i < cap; i++){
+    const e = events[i];
+    if (e.ev === "request"){
+      if (!hasGraphqlBody && typeof e.body === "string"){
+        const obj = requestJsonRpc(e.body);
+        if (obj && typeof obj.query === "string" && obj.query.trim() !== "") hasGraphqlBody = true;
+      }
+      if (typeof e.path === "string"){
+        const clean = extractRequestPath(e.path);
+        if (clean) paths.add(clean);
+        const h = extractHostFromUrl(e.path);
+        if (h) hosts.add(h);
+      }
+      if (e.headers && typeof e.headers === "object"){
+        for (const [k, v] of Object.entries(e.headers)){
+          const lk = k.toLowerCase(), sv = String(v);
+          if (lk === "host" || lk === "x-forwarded-host"){
+            const h = normalizeHost(sv);
+            if (h) hosts.add(h);
+          } else if (lk === "content-type"){
+            cts.add(sv.split(";")[0].trim().toLowerCase());
+          }
+          if (hdrs.length < 512) hdrs.push([lk, sv.toLowerCase()]);
+        }
+      }
+    } else if (e.ev === "response" && e.headers && typeof e.headers === "object"){
+      for (const [k, v] of Object.entries(e.headers)){
+        const lk = k.toLowerCase(), sv = String(v);
+        if (lk === "content-type") cts.add(sv.split(";")[0].trim().toLowerCase());
+        if (hdrs.length < 512) hdrs.push([lk, sv.toLowerCase()]);
+      }
+    }
+  }
+  let best = null;
+  for (const preset of connectorPresets){
+    const d = preset && preset.detect;
+    if (!d || typeof d !== "object") continue;
+    let score = 0;
+    let reason = "";
+    if (Array.isArray(d.hosts)){
+      let matchedHost = false;
+      for (const pat of d.hosts){
+        for (const h of hosts){
+          if (matchPresetHost(pat, h)){ score += 5; reason = reason || `host ${h}`; matchedHost = true; break; }
+        }
+        if (matchedHost) break;
+      }
+    }
+    if (Array.isArray(d.headers)){
+      for (const spec of d.headers){
+        const idx = spec.indexOf(":");
+        const wantK = (idx >= 0 ? spec.slice(0, idx) : spec).trim().toLowerCase();
+        const wantV = idx >= 0 ? spec.slice(idx + 1).trim().toLowerCase() : "";
+        if (hdrs.some(([k, v]) => k === wantK && (!wantV || v.includes(wantV)))){
+          score += 4;
+          reason = reason || `header ${spec}`;
+          break;
+        }
+      }
+    }
+    if (Array.isArray(d.paths)){
+      let pathHits = 0;
+      for (const prefix of d.paths){
+        let matchedThis = false;
+        for (const p of paths){
+          if (p.startsWith(prefix)){
+            score += pathHits === 0 ? 3 : 2;
+            reason = reason || `path ${prefix}`;
+            matchedThis = true;
+            break;
+          }
+        }
+        if (matchedThis){
+          pathHits++;
+          if (pathHits >= 2) break;
+        }
+      }
+    }
+    if (hasGraphqlBody && (
+      (Array.isArray(d.paths) && d.paths.some(p => String(p).toLowerCase().includes("graphql"))) ||
+      (Array.isArray(d.content_types) && d.content_types.some(ct => String(ct).toLowerCase().includes("graphql")))
+    )){
+      score += 3;
+      reason = reason || "graphql query payload";
+    }
+    if (Array.isArray(d.content_types)){
+      let matchedCt = false;
+      for (const wantCt of d.content_types){
+        const lc = String(wantCt).toLowerCase();
+        for (const ct of cts){
+          if (ct.includes(lc)){ score += 3; reason = reason || `content-type ${wantCt}`; matchedCt = true; break; }
+        }
+        if (matchedCt) break;
+      }
+    }
+    if (score >= 4 && (!best || score > best.score)) best = { preset, score, reason };
+  }
+  return best;
+}
+function applyPreset(preset){
+  if (!preset) return;
+  assets.id = preset.id;
+  assets.shapes = Array.isArray(preset.shapes) ? preset.shapes : [];
+  assets.lint = Array.isArray(preset.lint) ? preset.lint : [];
+  detectedPreset = null;
+  renderedBannerKey = "";
+  for (let i = 0; i < order.length; i++){
+    const ex = exchanges[order[i]];
+    if (ex) ex.diags = lint(ex, i);
+  }
+  rerenderLog();
+  if (screen === "traffic" && selected) showDetail();
+  renderScreen();
+}
+function updateConnectorUi(){
+  const chip = document.getElementById("connectorChip");
+  const nameEl = document.getElementById("connectorName");
+  const banner = document.getElementById("connectorBanner");
+  if (chip && nameEl){
+    if (assets.id){
+      chip.hidden = false;
+      nameEl.textContent = String(assets.id);
+    } else {
+      chip.hidden = true;
+      nameEl.textContent = "";
+    }
+  }
+  if (!banner) return;
+  if (assets.id !== null || connectorDismissed){
+    if (renderedBannerKey !== ""){
+      banner.hidden = true;
+      banner.replaceChildren();
+      renderedBannerKey = "";
+    }
+    return;
+  }
+  const match = detectBestPreset();
+  detectedPreset = match;
+  if (!match){
+    if (renderedBannerKey !== ""){
+      banner.hidden = true;
+      banner.replaceChildren();
+      renderedBannerKey = "";
+    }
+    return;
+  }
+  const key = `${match.preset.id}\0${match.reason}`;
+  if (renderedBannerKey === key && !banner.hidden) return;
+  renderedBannerKey = key;
+  const msg = document.createElement("span");
+  msg.textContent = `Detected ${match.preset.name} (${match.reason})`;
+  const applyBtn = document.createElement("button");
+  applyBtn.type = "button";
+  applyBtn.textContent = `Apply ${match.preset.id}`;
+  applyBtn.addEventListener("click", () => applyPreset(match.preset));
+  const dismissBtn = document.createElement("button");
+  dismissBtn.type = "button";
+  dismissBtn.textContent = "Dismiss";
+  dismissBtn.addEventListener("click", () => { connectorDismissed = true; updateConnectorUi(); });
+  banner.replaceChildren(msg, applyBtn, dismissBtn);
+  banner.hidden = false;
 }
 
 // ---- keyboard --------------------------------------------------------------
@@ -2338,6 +3349,26 @@ function visibleExchangeOrder(){
   return visible;
 }
 document.addEventListener("keydown", (ev) => {
+  if (isReplayDrawerOpen()){
+    if (ev.key === "Escape"){ ev.preventDefault(); closeReplayDrawer(); }
+    else if (ev.key === "Tab" && replayDrawerEl){
+      const focusables = Array.from(replayDrawerEl.querySelectorAll(
+        "button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex=\"-1\"])"
+      )).filter(el => el.offsetParent !== null);
+      if (focusables.length > 0){
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (ev.shiftKey && (document.activeElement === first || !replayDrawerEl.contains(document.activeElement))){
+          ev.preventDefault();
+          last.focus();
+        } else if (!ev.shiftKey && (document.activeElement === last || !replayDrawerEl.contains(document.activeElement))){
+          ev.preventDefault();
+          first.focus();
+        }
+      }
+    }
+    return;
+  }
   if (ev.target.tagName === "INPUT" || ev.target.tagName === "TEXTAREA" || ev.target.tagName === "SELECT") {
     if (ev.key === "Escape") ev.target.blur();
     return;
@@ -2413,6 +3444,33 @@ document.getElementById("filter").addEventListener("input", (ev) => {
 document.getElementById("har").addEventListener("click", () => download("wiretap-capture.har", toHar()));
 document.getElementById("exportJson").addEventListener("click", () =>
   download("wiretap-evidence.json", { events, observations, diagnostics: pluginDiags, reports }));
+document.getElementById("exportSanitized").addEventListener("click", async () => {
+  const statusEl = document.getElementById("exportStatus");
+  statusEl.textContent = "Sanitizing…";
+  try {
+    const reqInit = { method: "POST" };
+    if (!serverHasLog){
+      reqInit.headers = { "content-type": "application/x-ndjson" };
+      reqInit.body = events.map(e => JSON.stringify(e)).join("\n");
+    }
+    const res = await fetch("/__wiretap/export-sanitized", reqInit);
+    if (!res.ok){
+      const msg = (await res.text()).slice(0, 160).trim();
+      statusEl.textContent = `Sanitized export failed: HTTP ${res.status}${msg ? " — " + msg : ""}`;
+      return;
+    }
+    const text = await res.text();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: "application/x-ndjson" }));
+    a.download = "wiretap-sanitized.jsonl";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    statusEl.textContent = "Sanitized export downloaded";
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    statusEl.textContent = `Sanitized export failed: ${reason}`;
+  }
+});
 window.addEventListener("hashchange", () => {
   const h = parseHash();
   setFilterValue(h.params.get("f") || "");
@@ -2422,18 +3480,54 @@ window.addEventListener("hashchange", () => {
 });
 document.querySelectorAll("nav a").forEach(a =>
   a.addEventListener("click", (ev) => { ev.preventDefault(); gotoScreen(a.dataset.screen); }));
-document.querySelector("main").addEventListener("click", (ev) => {
+document.querySelector("main").addEventListener("click", async (ev) => {
   const retry = ev.target && ev.target.closest ? ev.target.closest("[data-retry-feed]") : null;
-  if (retry) reloadFeed();
+  if (retry){ reloadFeed(); return; }
+  const qf = ev.target && ev.target.closest ? ev.target.closest("[data-quick-filter]") : null;
+  if (qf){
+    const val = qf.dataset.quickFilter || "";
+    document.getElementById("filter").value = val;
+    setFilterValue(val);
+    rerenderLog();
+    syncHash();
+    renderScreen();
+    return;
+  }
+  const cf = ev.target && ev.target.closest ? ev.target.closest("[data-clear-filter]") : null;
+  if (cf){
+    document.getElementById("filter").value = "";
+    setFilterValue("");
+    rerenderLog();
+    syncHash();
+    renderScreen();
+    return;
+  }
+  const cp = ev.target && ev.target.closest ? ev.target.closest("[data-copy-cmd]") : null;
+  if (cp){
+    try {
+      if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function")
+        throw new Error("clipboard API unavailable");
+      await navigator.clipboard.writeText(cp.dataset.copyCmd || "");
+      cp.textContent = "Copied";
+      setTimeout(() => { cp.textContent = "Copy curl"; }, 1500);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      cp.title = `Copy failed: ${reason}`;
+      cp.textContent = "Copy failed";
+      setTimeout(() => { cp.textContent = "Copy curl"; }, 2000);
+    }
+  }
 });
 
 // ---- feed ------------------------------------------------------------------
 const connState = document.getElementById("connState");
 let activeSocket = null;
+let serverHasLog = false;
 async function backlog(){
   try {
     const r = await fetch("/__wiretap/log");
     if (!r.ok){
+      serverHasLog = false;
       const detail = (await r.text()).slice(0, 200).trim();
       loadState = "error";
       loadError = `backlog HTTP ${r.status}${detail ? " — " + detail : ""}`;
@@ -2441,6 +3535,7 @@ async function backlog(){
       connState.title = loadError;
       return;
     }
+    serverHasLog = true;
     for (const line of (await r.text()).split("\n")) if (line.trim()) ingest(line);
     loadState = "replay";
     loadError = "";
@@ -2496,7 +3591,7 @@ function reloadFeed(){
   order.length = 0;
   malformedRows = 0;
   lastMalformedError = "";
-  logEl.innerHTML = "";
+  logEl.replaceChildren();
   loadState = "loading";
   loadError = "";
   connState.textContent = "loading…";

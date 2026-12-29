@@ -181,7 +181,7 @@ pub fn parse_grpc_frames(bytes: &[u8], content_type: &str) -> Vec<GrpcFrame> {
         bytes
     };
 
-    let mut frames = Vec::new();
+    let mut frames = Vec::with_capacity((raw.len() / 5).clamp(1, MAX_GRPC_FRAMES));
     let mut offset = 0usize;
 
     for _ in 0..MAX_GRPC_FRAMES {
@@ -375,7 +375,7 @@ fn decode_protobuf_bounded(
             "protobuf nesting exceeds depth limit {MAX_PROTO_DEPTH}"
         ));
     }
-    let mut fields = Vec::new();
+    let mut fields = Vec::with_capacity((bytes.len() / 2).clamp(1, MAX_PROTO_FIELDS));
     let mut pos = 0usize;
 
     for _ in 0..MAX_PROTO_FIELDS {
@@ -726,16 +726,31 @@ fn summarize_grpc_web_trailers(payload: &[u8]) -> String {
     }
 }
 
+fn strip_url_scheme_ci(input: &str) -> Option<&str> {
+    for prefix in ["https://", "http://", "wss://", "ws://"] {
+        if let Some(head) = input.get(..prefix.len())
+            && head.eq_ignore_ascii_case(prefix)
+        {
+            return Some(&input[prefix.len()..]);
+        }
+    }
+    input.strip_prefix("//")
+}
+
 fn split_grpc_path(path: &str) -> (String, String) {
     let without_fragment = path.split_once('#').map_or(path, |(head, _)| head);
     let without_query = without_fragment
         .split_once('?')
         .map_or(without_fragment, |(head, _)| head);
-    let path_only = if let Some(rest) = without_query
-        .strip_prefix("http://")
-        .or_else(|| without_query.strip_prefix("https://"))
-    {
+    let path_only = if let Some(rest) = strip_url_scheme_ci(without_query) {
         rest.find('/').map_or("", |idx| &rest[idx..])
+    } else if !without_query.starts_with('/') && without_query.contains('@') {
+        let after_userinfo = without_query
+            .rsplit_once('@')
+            .map_or(without_query, |(_, tail)| tail);
+        after_userinfo
+            .find('/')
+            .map_or("", |idx| &after_userinfo[idx..])
     } else {
         without_query
     };

@@ -34,5 +34,5 @@ panic = "unwind"
 
 [workspace.lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = [
-  'cfg(feature, values("tui", "gmcp-sidecar", "internal-fleet"))',
+  'cfg(feature, values("tui", "gmcp-sidecar", "internal-fleet", "wirepulse", "terminal-pane", "scene-export"))',
 ] }

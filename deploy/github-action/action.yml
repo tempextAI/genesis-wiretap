@@ -1,0 +1,200 @@
+# Reusable composite GitHub Action template for Genesis Wiretap CI gates.
+# Copy into a dedicated action repository or reference from a consumer workflow.
+# All inputs pass through environment variables and strict allowlists before
+# execution; release downloads require SHA-256 verification.
+
+name: "Genesis Wiretap Protocol Gate"
+description: "Verify connectors, run scored scripts, compare endpoints, or export OTLP traces with genesis-wiretap."
+
+inputs:
+  version:
+    description: "Release tag to install (for example v1.1.0)."
+    required: true
+    default: "v1.1.0"
+  sha256:
+    description: "Optional 64-hex SHA-256 pin for the downloaded archive; when omitted, SHA256SUMS.txt from the release is verified."
+    required: false
+    default: ""
+  command:
+    description: "Gate command to run: connectors-check, run, compare, or export-otlp."
+    required: true
+    default: "connectors-check"
+  connector:
+    description: "Connector ID (for example mcp, rest-openapi, or custom id)."
+    required: false
+    default: "mcp"
+  connectors-dir:
+    description: "Optional path to a repository-local connectors directory."
+    required: false
+    default: ""
+  target:
+    description: "Target base URL for `run` or side A URL for `compare`."
+    required: false
+    default: ""
+  target-b:
+    description: "Side B base URL for `compare`."
+    required: false
+    default: ""
+  script:
+    description: "Script asset name or path for `run`."
+    required: false
+    default: ""
+  requests:
+    description: "Request corpus asset name or path for `compare`."
+    required: false
+    default: ""
+  log:
+    description: "Capture JSONL file path for `export-otlp`."
+    required: false
+    default: ""
+  out:
+    description: "Output file path for `export-otlp` or reports."
+    required: false
+    default: ""
+
+outputs:
+  binary:
+    description: "Path to the verified genesis-wiretap executable."
+    value: ${{ steps.install.outputs.binary }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Install verified genesis-wiretap binary
+      id: install
+      shell: bash
+      env:
+        WT_VERSION: ${{ inputs.version }}
+        WT_SHA256: ${{ inputs.sha256 }}
+      run: |
+        set -euo pipefail
+        if [[ ! "$WT_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
+          echo "wiretap-action: invalid version tag '$WT_VERSION'" >&2
+          exit 2
+        fi
+        if [[ -n "$WT_SHA256" && ! "$WT_SHA256" =~ ^[0-9a-fA-F]{64}$ ]]; then
+          echo "wiretap-action: sha256 input must be 64 hex characters" >&2
+          exit 2
+        fi
+
+        os=$(uname -s)
+        arch=$(uname -m)
+        case "${os}:${arch}" in
+          Linux:x86_64)  target="x86_64-unknown-linux-musl" ;;
+          Linux:aarch64) target="aarch64-unknown-linux-musl" ;;
+          Darwin:arm64)  target="aarch64-apple-darwin" ;;
+          Darwin:x86_64) target="x86_64-apple-darwin" ;;
+          *)
+            echo "wiretap-action: unsupported runner platform ${os}/${arch}" >&2
+            exit 2
+            ;;
+        esac
+
+        archive="genesis-wiretap-${WT_VERSION}-${target}.tar.gz"
+        base_url="https://github.com/tempextAI/genesis-wiretap/releases/download/${WT_VERSION}"
+        tmp_dir="$(mktemp -d)"
+        trap 'rm -rf -- "$tmp_dir"' EXIT
+
+        curl --proto '=https' --tlsv1.2 -fsSL "${base_url}/${archive}" -o "${tmp_dir}/${archive}"
+        if [[ -n "$WT_SHA256" ]]; then
+          expected="$(printf '%s' "$WT_SHA256" | tr '[:upper:]' '[:lower:]')"
+        else
+          curl --proto '=https' --tlsv1.2 -fsSL "${base_url}/SHA256SUMS.txt" -o "${tmp_dir}/SHA256SUMS.txt"
+          expected="$(awk -v f="$archive" '{ sub(/\r$/, ""); if ($2 == f || $2 == ("*" f)) { print tolower($1); exit } }' "${tmp_dir}/SHA256SUMS.txt")"
+          if [[ ! "$expected" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "wiretap-action: missing checksum for ${archive} in SHA256SUMS.txt" >&2
+            exit 1
+          fi
+        fi
+
+        if command -v sha256sum >/dev/null 2>&1; then
+          actual="$(sha256sum "${tmp_dir}/${archive}" | awk '{print tolower($1)}')"
+        else
+          actual="$(shasum -a 256 "${tmp_dir}/${archive}" | awk '{print tolower($1)}')"
+        fi
+        if [[ "$actual" != "$expected" ]]; then
+          echo "wiretap-action: checksum mismatch for ${archive}" >&2
+          exit 1
+        fi
+
+        install_dir="${RUNNER_TEMP}/genesis-wiretap-bin"
+        mkdir -p "$install_dir"
+        extract_dir="${tmp_dir}/extract"
+        mkdir -p "$extract_dir"
+        tar --no-same-owner --no-same-permissions -xzf "${tmp_dir}/${archive}" -C "$extract_dir"
+        bin_src="$(find "$extract_dir" -type f ! -type l -name genesis-wiretap -print -quit)"
+        if [[ -z "$bin_src" || -L "$bin_src" ]]; then
+          echo "wiretap-action: archive did not contain a regular genesis-wiretap binary" >&2
+          exit 1
+        fi
+        install -m 0755 "$bin_src" "${install_dir}/genesis-wiretap"
+        printf 'binary=%s\n' "${install_dir}/genesis-wiretap" >> "$GITHUB_OUTPUT"
+
+    - name: Execute Genesis Wiretap gate
+      shell: bash
+      env:
+        WT_BIN: ${{ steps.install.outputs.binary }}
+        WT_COMMAND: ${{ inputs.command }}
+        WT_CONNECTOR: ${{ inputs.connector }}
+        WT_CONNECTORS_DIR: ${{ inputs.connectors-dir }}
+        WT_TARGET: ${{ inputs.target }}
+        WT_TARGET_B: ${{ inputs.target-b }}
+        WT_SCRIPT: ${{ inputs.script }}
+        WT_REQUESTS: ${{ inputs.requests }}
+        WT_LOG: ${{ inputs.log }}
+        WT_OUT: ${{ inputs.out }}
+      run: |
+        set -euo pipefail
+        if [[ -n "$WT_CONNECTOR" && ! "$WT_CONNECTOR" =~ ^[a-z0-9][a-z0-9._-]*$ ]]; then
+          echo "wiretap-action: invalid connector id '$WT_CONNECTOR'" >&2
+          exit 2
+        fi
+        extra=()
+        if [[ -n "$WT_CONNECTORS_DIR" ]]; then
+          extra+=(--connectors-dir "$WT_CONNECTORS_DIR")
+        fi
+        case "$WT_COMMAND" in
+          connectors-check)
+            if [[ -z "$WT_CONNECTOR" ]]; then
+              echo "wiretap-action: command 'connectors-check' requires input connector" >&2
+              exit 2
+            fi
+            exec "$WT_BIN" connectors check "$WT_CONNECTOR" "${extra[@]}"
+            ;;
+          run)
+            if [[ -z "$WT_TARGET" || -z "$WT_SCRIPT" ]]; then
+              echo "wiretap-action: command 'run' requires inputs target and script" >&2
+              exit 2
+            fi
+            args=(run --target "$WT_TARGET" --script "$WT_SCRIPT" "${extra[@]}")
+            if [[ -n "$WT_CONNECTOR" ]]; then
+              args+=(--connector "$WT_CONNECTOR")
+            fi
+            if [[ -n "$WT_OUT" ]]; then
+              args+=(--output "$WT_OUT")
+            fi
+            exec "$WT_BIN" "${args[@]}"
+            ;;
+          compare)
+            if [[ -z "$WT_TARGET" || -z "$WT_TARGET_B" || -z "$WT_REQUESTS" ]]; then
+              echo "wiretap-action: command 'compare' requires inputs target, target-b, and requests" >&2
+              exit 2
+            fi
+            args=(compare --a "$WT_TARGET" --b "$WT_TARGET_B" --requests "$WT_REQUESTS" "${extra[@]}")
+            if [[ -n "$WT_CONNECTOR" ]]; then
+              args+=(--connector "$WT_CONNECTOR")
+            fi
+            exec "$WT_BIN" "${args[@]}"
+            ;;
+          export-otlp)
+            if [[ -z "$WT_LOG" || -z "$WT_OUT" ]]; then
+              echo "wiretap-action: command 'export-otlp' requires inputs log and out" >&2
+              exit 2
+            fi
+            exec "$WT_BIN" export --log "$WT_LOG" --format otlp --out "$WT_OUT"
+            ;;
+          *)
+            echo "wiretap-action: unsupported command '$WT_COMMAND'" >&2
+            exit 2
+            ;;
+        esac

@@ -9,7 +9,7 @@ mod replay;
 
 use std::collections::BTreeSet;
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use zeroize::Zeroizing;
@@ -39,17 +39,15 @@ pub fn hex_lower(bytes: &[u8]) -> String {
     out
 }
 
-/// Single crate owner for the rustls crypto provider.
+/// Single crate owner for the rustls crypto provider, cached once per process.
 ///
-/// `rustls 0.23.48` deprecated `ring::default_provider()` because `ring` does
-/// not implement post-quantum key exchange. Keeping one explicit provider helper
-/// in Layer A isolates that transition until the workspace evaluates `aws-lc-rs`.
-#[allow(
-    deprecated,
-    reason = "P10R-10-EXC: rustls 0.23.48 deprecated ring::default_provider; isolated single owner pending aws-lc-rs evaluation"
-)]
+/// Uses `rustls-graviola` so TLS 1.3 negotiations prefer post-quantum hybrid
+/// key exchange (`X25519MLKEM768`) without requiring C build toolchains or
+/// non-permissive crypto licenses. Requires `x86_64` (`adx`, `avx2`, `aes`,
+/// `pclmulqdq`, `bmi1`) or `aarch64` (`neon`, `aes`, `pmull`, `sha2`).
 pub(crate) fn tls_provider() -> Arc<tokio_rustls::rustls::crypto::CryptoProvider> {
-    Arc::new(tokio_rustls::rustls::crypto::ring::default_provider())
+    static PROVIDER: OnceLock<Arc<tokio_rustls::rustls::crypto::CryptoProvider>> = OnceLock::new();
+    Arc::clone(PROVIDER.get_or_init(|| Arc::new(rustls_graviola::default_provider())))
 }
 
 /// Install the shared TLS crypto provider if the process does not already have one.
@@ -431,5 +429,15 @@ mod tests {
     #[test]
     fn lease_header_matches_gmcp_sdk() {
         assert_eq!(LEASE_HEADER, gmcp_sdk::LEASE_HEADER);
+    }
+
+    #[test]
+    fn tls_provider_includes_post_quantum_hybrid_kx() {
+        let provider = tls_provider();
+        assert_eq!(
+            provider.kx_groups.first().map(|group| group.name()),
+            Some(tokio_rustls::rustls::NamedGroup::X25519MLKEM768),
+            "expected post-quantum X25519MLKEM768 as the first-preferred TLS key exchange group"
+        );
     }
 }

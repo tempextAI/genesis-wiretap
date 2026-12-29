@@ -56,14 +56,27 @@ const MAX_OUTSTANDING_REQUESTS: usize = MAX_CONCURRENCY;
 /// The tap's console surface: the shared page and bounded log route, plus the
 /// live Lagged-tolerant feed. It holds no captured HTTP requests, so replay
 /// answers 501 rather than pretending to replay over stdout.
-fn console_router(log: Arc<WireLog>, log_path: Option<String>) -> axum::Router {
-    crate::proxy::ConsoleRouter::new(crate::proxy::console_html(None))
+fn console_router_with_options(
+    log: Arc<WireLog>,
+    log_path: Option<String>,
+    sanitizer: Option<crate::proxy::SanitizeLogFn>,
+    console_assets: Option<&crate::connectors::ConsoleAssets>,
+) -> axum::Router {
+    let mut router = crate::proxy::ConsoleRouter::new(crate::proxy::console_html(console_assets))
         .with_log(log_path, "tap started without --log")
         .with_feed(log)
         .with_replay(crate::proxy::ReplayRoute::Unavailable(
             "replay needs a live proxy capture; the stdio tap has no captured HTTP requests",
-        ))
-        .router()
+        ));
+    if let Some(sanitizer) = sanitizer {
+        router = router.with_sanitizer(sanitizer);
+    }
+    router.router()
+}
+
+#[cfg(test)]
+fn console_router(log: Arc<WireLog>, log_path: Option<String>) -> axum::Router {
+    console_router_with_options(log, log_path, None, None)
 }
 
 pub struct StdioTapConfig {
@@ -418,6 +431,28 @@ pub async fn run_with_profile_and_rules(
     profile: StdioProfile,
     rules: Option<Arc<RuleEngine>>,
 ) -> Result<i32, String> {
+    run_with_profile_rules_and_sanitizer(config, profile, rules, None).await
+}
+
+/// Run the tap with an explicit protocol profile, optional declarative rules,
+/// and an optional Layer-D sanitizer callback for `/__wiretap/export-sanitized`.
+pub async fn run_with_profile_rules_and_sanitizer(
+    config: StdioTapConfig,
+    profile: StdioProfile,
+    rules: Option<Arc<RuleEngine>>,
+    sanitizer: Option<crate::proxy::SanitizeLogFn>,
+) -> Result<i32, String> {
+    run_with_options(config, profile, rules, sanitizer, None).await
+}
+
+/// Run the tap with full optional profile, rules, sanitizer, and connector console assets.
+pub async fn run_with_options(
+    config: StdioTapConfig,
+    profile: StdioProfile,
+    rules: Option<Arc<RuleEngine>>,
+    sanitizer: Option<crate::proxy::SanitizeLogFn>,
+    console_assets: Option<Arc<crate::connectors::ConsoleAssets>>,
+) -> Result<i32, String> {
     let Some((program, args)) = config.command.split_first() else {
         return Err("stdio: no command given after --".to_string());
     };
@@ -447,7 +482,12 @@ pub async fn run_with_profile_and_rules(
         return child.await;
     };
     // Keep the one listener in this future so even a failed spawn releases it.
-    let app = console_router(Arc::clone(&tap.log), config.log_path);
+    let app = console_router_with_options(
+        Arc::clone(&tap.log),
+        config.log_path,
+        sanitizer,
+        console_assets.as_deref(),
+    );
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
         .await
         .map_err(|e| e.to_string())?;

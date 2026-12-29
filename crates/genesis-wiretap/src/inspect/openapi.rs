@@ -153,7 +153,7 @@ fn template(target: &str) -> Option<(String, Vec<String>)> {
                 if escaped || b.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=:@".contains(&b) {
                     key.push(char::from(b));
                 } else {
-                    key.push_str(&format!("%{b:02X}"));
+                    append_fmt(&mut key, format_args!("%{b:02X}"));
                 }
             }
         }
@@ -185,7 +185,7 @@ impl PathItem<'_> {
                 *name = format!("param{index}");
             }
             used.insert(name.as_str());
-            path.push_str(&format!("{{{name}}}{part}"));
+            append_fmt(&mut path, format_args!("{{{name}}}{part}"));
         }
         let methods = self
             .methods
@@ -193,6 +193,12 @@ impl PathItem<'_> {
             .map(|(method, op)| (method, op.render(&self.names)))
             .collect();
         (path, methods)
+    }
+}
+
+fn append_fmt(buf: &mut String, args: std::fmt::Arguments<'_>) {
+    if std::fmt::Write::write_fmt(buf, args).is_err() {
+        buf.push_str("<fmt-error>");
     }
 }
 

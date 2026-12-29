@@ -218,7 +218,17 @@ fn unsupported_schema_is_explicit() -> TestResult {
     let error = decode_plugin_message(&serde_json::to_vec(&value)?)
         .err()
         .ok_or("v2 schema must fail")?;
-    assert!(matches!(error, ContractError::UnsupportedSchema { .. }));
+    let rendered = error.to_string();
+    assert!(
+        rendered.contains("ai.tempext.genesis-wiretap.plugin/v2"),
+        "expected rejected schema version in error message, got {rendered}"
+    );
+    match error {
+        ContractError::UnsupportedSchema { actual } => {
+            assert_eq!(actual, "ai.tempext.genesis-wiretap.plugin/v2");
+        }
+        other => return Err(format!("expected UnsupportedSchema, got {other:?}").into()),
+    }
     Ok(())
 }
 

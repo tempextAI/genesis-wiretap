@@ -16,6 +16,12 @@ use tokio::time::{Instant, timeout_at};
 
 use crate::server::kill_child_group;
 
+fn append_fmt(buf: &mut String, args: std::fmt::Arguments<'_>) {
+    if std::fmt::Write::write_fmt(buf, args).is_err() {
+        buf.push_str("<fmt-error>");
+    }
+}
+
 /// Remove all `GENESIS_WIRETAP_*` environment variables (including lease and
 /// TLS secrets) before spawning a child process that does not need them.
 pub(crate) fn strip_wiretap_env(cmd: &mut std::process::Command) {
@@ -217,7 +223,7 @@ impl Failure {
     ) -> Result<ProcessCapture, Self> {
         if let Some((status, group)) = status {
             if let Err(error) = group {
-                self.detail.push_str(&format!("; stop group: {error}"));
+                append_fmt(&mut self.detail, format_args!("; stop group: {error}"));
             }
             if input.is_some()
                 && self.detail.is_empty()
@@ -246,10 +252,10 @@ impl Failure {
     ) -> Option<T> {
         match outcome {
             Ok(Ok(value)) => return Some(value),
-            Ok(Err(error)) => self.detail.push_str(&format!("; {stream}: {error}")),
+            Ok(Err(error)) => append_fmt(&mut self.detail, format_args!("; {stream}: {error}")),
             Err(_) => {
                 self.timed_out = true;
-                self.detail.push_str(&format!("; {stream}: timed out"));
+                append_fmt(&mut self.detail, format_args!("; {stream}: timed out"));
             }
         }
         None
@@ -308,16 +314,16 @@ pub(crate) fn reap_after_kill(
     issues: &mut String,
 ) -> bool {
     if let Err(error) = signal {
-        issues.push_str(&format!("; kill failed: {}", error.kind()));
+        append_fmt(issues, format_args!("; kill failed: {}", error.kind()));
     }
     let (wait, group) = crate::server::wait_for_exit(child, resource, group);
     if let Err(error) = group {
-        issues.push_str(&format!("; stop group: {error}"));
+        append_fmt(issues, format_args!("; stop group: {error}"));
     }
     match wait {
         Ok(()) => true,
         Err(error) => {
-            issues.push_str(&format!("; wait failed: {error}"));
+            append_fmt(issues, format_args!("; wait failed: {error}"));
             false
         }
     }

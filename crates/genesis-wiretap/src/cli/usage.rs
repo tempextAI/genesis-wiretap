@@ -2,36 +2,41 @@
 
 pub(super) fn print_usage() {
     println!(
-        "genesis-wiretap — protocol debugging for Genesis/opencode TUI, web UI, and agent apps"
+        "genesis-wiretap — offline protocol debugger for HTTP/1.1, HTTP/2, WebSocket, GraphQL, gRPC, LLM streams, and MCP"
     );
     println!();
     println!("USAGE:");
     println!(
         "  genesis-wiretap proxy   --upstream URL [--listen PORT] [--log FILE] [--max-body-bytes N] [--open]"
     );
+    println!("                          [--stream-log FILE] [--providers LIST] [--harness NAME]");
     println!("                          [--connector ID] [--connectors-dir DIR] [--rules FILE]");
     println!(
         "      Capture proxy. Point any client's base URL at the proxy; live console at /__wiretap/"
     );
-    println!("  genesis-wiretap console --log FILE [--listen PORT] [--open]");
-    println!("                          [--connector ID] [--connectors-dir DIR]");
-    println!("      Serve the replay console over an existing capture file");
-    println!("  genesis-wiretap workbench --log FILE [--listen PORT]");
-    println!("                          [--connector ID] [--connectors-dir DIR]");
+    println!("  genesis-wiretap console --log FILE [--listen PORT] [--open] [--follow]");
+    println!(
+        "                          [--replay-target URL] [--connector ID] [--connectors-dir DIR]"
+    );
+    println!("      Serve the replay console over an existing or growing capture file");
+    println!("  genesis-wiretap workbench --log FILE [--listen PORT] [--follow]");
+    println!(
+        "                          [--replay-target URL] [--connector ID] [--connectors-dir DIR]"
+    );
     println!("      Same workbench as a desktop app window (Chromium app mode when");
     println!("      installed, default browser otherwise)");
     println!("      --connector ID loads the console's wire shapes and lint rules from");
     println!("      connectors/<ID>; without it the console renders no shapes");
-    println!("  genesis-wiretap connectors list | show <id> | check <id>");
-    println!("      Per-application connector library: manifest, wire shapes, declarative");
-    println!("      lint, run scripts, compare corpora with their red controls, captures");
+    println!("  genesis-wiretap connectors list | show <id> | check <id> | init <id>");
+    println!("      4-tier predefined connector library (18 built-in presets + local overrides):");
+    println!("      manifest, wire shapes, declarative lint, starter rules, scripts, corpora");
     println!(
-        "      [--connectors-dir DIR] [--json | --format human|plain|json]; check exits 1 on a connector that"
+        "      [--from ID] [--out DIR] [--connectors-dir DIR] [--json | --format human|plain|json]"
     );
-    println!("      declares an asset it does not ship");
-    println!("  genesis-wiretap tail    --log FILE [--follow] [--filter EXPR]");
-    println!("      Print capture events to the terminal (colorized; --follow streams new events;");
-    println!("      --filter accepts structured query syntax such as status>=400 method:POST)");
+    println!(
+        "  genesis-wiretap tail    --log FILE [--follow] [--filter EXPR] [--connector ID|auto]"
+    );
+    println!("      Print capture events to the terminal with optional connector lint rules");
     println!("  genesis-wiretap compare --a URL --b URL --requests FILE|NAME");
     println!("      Replay request JSONL ({{method,path,headers?,body?}}) at two servers and diff");
     println!("  genesis-wiretap run     --target URL --script FILE|NAME");
@@ -52,8 +57,10 @@ pub(super) fn print_usage() {
         "      One command: start the server, put the capture proxy in front, open the console"
     );
     println!(
-        "  genesis-wiretap intercept [--listen PORT] [--log FILE] [--lossless FILE] --ca-dir DIR"
+        "  genesis-wiretap intercept [--listen PORT] [--log FILE] [--lossless FILE] [--ca-dir DIR]"
     );
+    println!("                          [--stream-log FILE] [--providers LIST] [--harness NAME]");
+    println!("                          [--open] [--console-port PORT]");
     println!(
         "                          [--rules FILE] [--allow-plain-http | --no-plain-http] [--no-http2]"
     );
@@ -64,20 +71,62 @@ pub(super) fn print_usage() {
     println!("      to reject non-CONNECT plain HTTP requests.");
     println!("      --lossless writes a full-fidelity capture (headers verbatim, full");
     println!("      bodies, SSE frames as ordered events) for the API Harness tap.");
-    println!("  genesis-wiretap trust-env --ca-dir DIR [--proxy-port PORT] [--no-proxy LIST]");
+    println!("      --stream-log writes passive normalized LLM provider stream events and");
+    println!("      summaries without mutating or delaying live wire traffic.");
+    println!("  genesis-wiretap trust-env --ca-dir DIR [--proxy-port PORT | --listen PORT]");
+    println!(
+        "                          [--no-proxy LIST] [--format json|shell] [--harness opencode|genesis-agent|claude]"
+    );
+    println!(
+        "                          [--router-url URL] [--router-proxy-port PORT] [--providers LIST]"
+    );
     println!("      Emit the zero-config trust contract (CA path + env vars) for the CA");
-    println!("      an intercept created under DIR, for a Hub/GenTerm spawner to inject (JSON)");
-    println!("  genesis-wiretap exec    [--log FILE] [--lossless FILE] [--ca-dir DIR]");
-    println!("                          [--no-proxy LIST] [--label NAME] [--rules FILE]");
+    println!("      an intercept created under DIR, as JSON or POSIX `export` shell lines.");
+    println!("      With --harness, adds pre-router provider base-URL env overrides and");
+    println!("      WirePulse proxy/CA environment diagnostics.");
+    println!("  genesis-wiretap exec    [--log FILE] [--lossless FILE] [--stream-log FILE]");
+    println!(
+        "                          [--harness opencode|genesis-agent|claude] [--router-url URL]"
+    );
+    println!("                          [--providers LIST] [--ca-dir DIR] [--no-proxy LIST]");
+    println!("                          [--label NAME] [--rules FILE]");
+    println!("                          [--open] [--console-port PORT]");
+    println!("                          [--browser chrome|firefox | --docker]");
     println!(
         "                          [--allow-plain-http | --no-plain-http] [--no-http2] -- <command> [args...]"
     );
     println!("      Run one command through an ephemeral intercept proxy and session CA:");
     println!("      strips GENESIS_WIRETAP_* vars, sets proxy/CA/NO_PROXY env vars,");
-    println!("      mirrors the child exit code, and removes temporary CA files on exit");
-    println!("  genesis-wiretap export  --log FILE --format har|curl|openapi|jsonl");
+    println!("      mirrors the child exit code, and removes temporary CA files on exit.");
+    println!("      With --router-url and --harness, also starts a loopback pre-router reverse");
+    println!("      proxy and points harness provider base URLs at it before the model router.");
+    println!(
+        "  genesis-wiretap shell   [--shell PATH] [--log FILE] [--lossless FILE] [--stream-log FILE]"
+    );
+    println!(
+        "                          [--harness opencode|genesis-agent|claude] [--router-url URL]"
+    );
+    println!(
+        "                          [--providers LIST] [--ca-dir DIR] [--no-proxy LIST] [--rules FILE]"
+    );
+    println!(
+        "      Open an interactive terminal ($SHELL) with ephemeral proxy and CA trust active"
+    );
+    println!("  genesis-wiretap providers list | check [--harness opencode|genesis-agent|claude]");
+    println!("                          [--json | --format human|plain|json]");
+    println!("      List built-in passive LLM provider stream adapters or run WirePulse");
+    println!("      proxy and CA environment diagnostics");
+    println!("  genesis-wiretap streams inspect --log FILE [--providers LIST] [--harness NAME]");
+    println!("                          [--json | --format human|plain|json]");
+    println!("      Analyze a saved WireEvent or lossless JSONL capture through the");
+    println!("      built-in provider stream adapters offline");
+    println!(
+        "  genesis-wiretap export  --log FILE --format har|curl|openapi|jsonl|otlp|mermaid-svg|pdf"
+    );
     println!("                          [--out FILE] [--filter EXPR]");
-    println!("      Export a capture as HAR 1.2, POSIX-safe cURL, OpenAPI 3.1, or JSONL");
+    println!(
+        "      Export a capture as HAR 1.2, cURL, OpenAPI 3.1, JSONL, OTLP/JSON, Mermaid SVG, or PDF"
+    );
     println!("  genesis-wiretap import  --in FILE --format har --out FILE");
     println!("      Import a HAR 1.2 archive into a WireEvent JSONL capture file");
     #[cfg(feature = "gmcp-sidecar")]
@@ -92,6 +141,11 @@ pub(super) fn print_usage() {
         "                          [--tool NAME] [--uri URI] [--prompt NAME] [--args JSON] [--bearer-env VAR] [--pretty]"
     );
     println!("      Active MCP 2026 client and RFC 9728/8414 OAuth + session diagnostics");
+    println!(
+        "  genesis-wiretap mcp-setup --client claude|codex|cursor|vscode [--name ID] [--log FILE]"
+    );
+    println!("                          [--format json|toml] [-- <server-cmd> [args...]]");
+    println!("      Generate ready-to-paste MCP client configuration (read-only)");
     #[cfg(feature = "gmcp-sidecar")]
     {
         println!("  genesis-wiretap sidecar [--host IP] [--listen PORT]");
@@ -103,7 +157,13 @@ pub(super) fn print_usage() {
     println!("  genesis-wiretap health [--json | --format json]");
     println!("  genesis-wiretap version [--json | --format json|human|plain]");
     println!("      Machine-readable service registration, readiness, and interface version");
-    println!("  genesis-wiretap doctor [--json] [--manifest FILE] [--host IP] [--listen PORT]");
+    println!("  genesis-wiretap completions bash|zsh|fish|powershell [--out FILE]");
+    println!("      Generate shell completion scripts");
+    println!("  genesis-wiretap man [--out FILE]");
+    println!("      Generate a man(1) roff manual page");
+    println!(
+        "  genesis-wiretap doctor [--json] [--env] [--manifest FILE] [--host IP] [--listen PORT]"
+    );
     println!("                           [--tls-cert FILE] [--tls-key FILE]");
     #[cfg(not(feature = "internal-fleet"))]
     println!("      Read-only manifest, security, dependency, and listener diagnostics");

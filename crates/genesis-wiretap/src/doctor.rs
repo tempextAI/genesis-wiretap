@@ -2,6 +2,7 @@
 
 mod config;
 mod dependencies;
+mod env;
 mod files;
 mod manifest;
 mod report;
@@ -66,7 +67,7 @@ pub fn run(args: &Value) -> Result<DoctorReport, String> {
 
 fn run_config(config: DoctorConfig) -> Result<DoctorReport, String> {
     let deadline = Instant::now() + DOCTOR_TIMEOUT;
-    let mut checks = Vec::new();
+    let mut checks = Vec::with_capacity(16);
 
     #[cfg(feature = "gmcp-sidecar")]
     {
@@ -106,6 +107,10 @@ fn run_config(config: DoctorConfig) -> Result<DoctorReport, String> {
     for dependency in &config.dependencies {
         let outcome = check_dependency(dependency, deadline);
         checks.push(outcome.check);
+    }
+
+    if config.check_env {
+        checks.extend(env::check_env(&config, deadline));
     }
 
     if checks.len() > 32 {

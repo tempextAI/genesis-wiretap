@@ -708,3 +708,406 @@ fn markup_nested_in_lint_params_is_refused() -> std::io::Result<()> {
     assert!(reason.contains("markup character"), "{reason}");
     Ok(())
 }
+
+#[test]
+fn all_builtin_connectors_validate_and_pass_check() -> Result<(), ConnectorError> {
+    let builtins = builtin_connectors()?;
+    #[cfg(not(feature = "internal-fleet"))]
+    assert_eq!(builtins.len(), 18, "expected 18 public presets");
+
+    let lookup = LookupRoots {
+        fs_roots: Vec::new(),
+        include_builtins: true,
+    };
+    for connector in &builtins {
+        assert_eq!(connector.source, ConnectorSource::BuiltIn);
+        assert!(
+            connector.missing_assets().is_empty(),
+            "{} missing assets: {:?}",
+            connector.manifest.id,
+            connector.missing_assets()
+        );
+        let (report, code) = check_in_catalog(&lookup, &connector.manifest.id);
+        assert_eq!(code, 0, "{} failed check:\n{report}", connector.manifest.id);
+        let assets = console_assets_in_catalog(&lookup, &connector.manifest.id)?;
+        assert_eq!(assets.id, connector.manifest.id);
+        assert!(!assets.lint.is_empty(), "{} has no lint rules", assets.id);
+    }
+
+    let presets = builtin_console_presets();
+    assert_eq!(presets.len(), builtins.len());
+    for (id, rule_name) in [
+        ("webui-axum-tower", "slow-backend"),
+        ("webui-nginx", "disable-buffering"),
+        ("llm-providers", "rate-limit-429"),
+    ] {
+        let engine = load_rule_preset(&lookup, id, rule_name)?;
+        assert!(engine.rule_count() >= 1, "{id}/{rule_name} had no rules");
+    }
+    Ok(())
+}
+
+#[test]
+fn four_tier_catalog_precedence_and_explicit_isolation() -> std::io::Result<()> {
+    let ws = TestRoot::new("tier-ws")?;
+    let explicit = TestRoot::new("tier-explicit")?;
+    ws.write(
+        "webui-nginx/connector.toml",
+        "id = \"webui-nginx\"\nname = \"Workspace Nginx Override\"\nversion = \"9.9.9\"\nblind_spots = [\"override\"]\n",
+    )?;
+
+    let layered = LookupRoots {
+        fs_roots: vec![(ConnectorSource::Workspace, ws.path().to_path_buf())],
+        include_builtins: true,
+    };
+    let merged = load_catalog(&layered).map_err(|e| std::io::Error::other(e.to_string()))?;
+    assert!(merged.len() >= 18);
+    let nginx = merged
+        .iter()
+        .find(|c| c.manifest.id == "webui-nginx")
+        .ok_or_else(|| std::io::Error::other("webui-nginx missing"))?;
+    assert_eq!(nginx.source, ConnectorSource::Workspace);
+    assert_eq!(nginx.manifest.version, "9.9.9");
+
+    let anthropic = merged
+        .iter()
+        .find(|c| c.manifest.id == "anthropic")
+        .ok_or_else(|| std::io::Error::other("anthropic built-in missing"))?;
+    assert_eq!(anthropic.source, ConnectorSource::BuiltIn);
+
+    // Explicit `--connectors-dir` must stay strictly isolated (zero built-ins).
+    let isolated = LookupRoots::explicit_dir(explicit.path().to_path_buf());
+    let empty_list = load_catalog(&isolated).map_err(|e| std::io::Error::other(e.to_string()))?;
+    assert!(empty_list.is_empty());
+    assert!(matches!(
+        find_in_catalog(&isolated, "anthropic"),
+        Err(ConnectorError::NotFound { .. })
+    ));
+    Ok(())
+}
+
+#[test]
+fn connectors_init_scaffolds_forks_and_refuses_overwrite_or_traversal() -> std::io::Result<()> {
+    let out = TestRoot::new("init-out")?;
+    let lookup = LookupRoots {
+        fs_roots: Vec::new(),
+        include_builtins: true,
+    };
+
+    // Scaffold fresh custom connector.
+    let created = init_connector(&lookup, "my-service", None, out.path())
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
+    assert!(created.join("connector.toml").is_file());
+    let (report, code) = check(&[out.path().to_path_buf()], "my-service");
+    assert_eq!(code, 0, "{report}");
+
+    // Fork a built-in connector including its bundled rules/*.toml preset.
+    let forked = init_connector(&lookup, "my-axum", Some("webui-axum-tower"), out.path())
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
+    assert!(forked.join("rules/slow-backend.toml").is_file());
+    let (fork_report, fork_code) = check(&[out.path().to_path_buf()], "my-axum");
+    assert_eq!(fork_code, 0, "{fork_report}");
+
+    // Refuse overwriting an existing connector directory.
+    assert!(matches!(
+        init_connector(&lookup, "my-axum", None, out.path()),
+        Err(ConnectorError::Containment { .. })
+    ));
+    // Refuse parent-directory traversal in target id or output directory.
+    assert!(matches!(
+        init_connector(&lookup, "../escape", None, out.path()),
+        Err(ConnectorError::InvalidId { .. })
+    ));
+    assert!(matches!(
+        init_connector(&lookup, "ok-id", None, Path::new("../outside")),
+        Err(ConnectorError::Containment { .. })
+    ));
+    Ok(())
+}
+
+#[test]
+fn shared_rust_evaluator_covers_all_ten_new_tokens_positive_and_negative()
+-> Result<(), ConnectorError> {
+    use crate::log::WireEvent;
+    use std::collections::BTreeMap;
+
+    let req = |id, method: &str, path: &str, hdrs: &[(&str, &str)], body: Option<&str>| {
+        WireEvent::Request {
+            seq: id * 2 - 1,
+            t: id * 10,
+            id,
+            method: method.to_string(),
+            path: path.to_string(),
+            headers: hdrs
+                .iter()
+                .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+                .collect::<BTreeMap<_, _>>(),
+            raw_headers: None,
+            http_version: Some("HTTP/1.1".to_string()),
+            body_base64: None,
+            body: body.map(str::to_string),
+            side: "client".to_string(),
+        }
+    };
+    let resp =
+        |id, status, hdrs: &[(&str, &str)], body: Option<&str>, ms, streamed| WireEvent::Response {
+            seq: id * 2,
+            t: id * 10 + 1,
+            id,
+            side: "upstream".to_string(),
+            status,
+            headers: hdrs
+                .iter()
+                .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+                .collect::<BTreeMap<_, _>>(),
+            raw_headers: None,
+            http_version: Some("HTTP/1.1".to_string()),
+            body_base64: None,
+            body: body.map(str::to_string),
+            ms,
+            streamed,
+        };
+
+    let lookup = LookupRoots {
+        fs_roots: Vec::new(),
+        include_builtins: true,
+    };
+
+    // 1. cors_preflight_failed + request_body_too_large + sse_buffered_stall + ws_upgrade_failed
+    let axum = console_assets_in_catalog(&lookup, "webui-axum-tower")?;
+    let bad_events = vec![
+        req(
+            1,
+            "OPTIONS",
+            "/api/items",
+            &[
+                ("origin", "http://localhost:5173"),
+                ("access-control-request-method", "POST"),
+            ],
+            None,
+        ),
+        resp(1, 204, &[], None, 2.0, false),
+        req(2, "POST", "/api/upload", &[], Some("x")),
+        resp(2, 413, &[], None, 5.0, false),
+        req(3, "GET", "/events", &[], None),
+        resp(
+            3,
+            200,
+            &[
+                ("content-type", "text/event-stream"),
+                ("content-encoding", "gzip"),
+            ],
+            None,
+            10.0,
+            true,
+        ),
+        req(4, "GET", "/ws", &[("upgrade", "websocket")], None),
+        resp(4, 400, &[], None, 3.0, false),
+    ];
+    let axum_findings = evaluate_events(&bad_events, &axum);
+    assert!(
+        axum_findings[&1]
+            .iter()
+            .any(|f| f.when == "cors_preflight_failed")
+    );
+    assert!(
+        axum_findings[&2]
+            .iter()
+            .any(|f| f.when == "request_body_too_large")
+    );
+    assert!(
+        axum_findings[&3]
+            .iter()
+            .any(|f| f.when == "sse_buffered_stall")
+    );
+    assert!(
+        axum_findings[&4]
+            .iter()
+            .any(|f| f.when == "ws_upgrade_failed")
+    );
+
+    // Negative controls (clean exchanges must NOT fire).
+    let good_events = vec![
+        req(
+            10,
+            "OPTIONS",
+            "/api/items",
+            &[
+                ("origin", "http://localhost:5173"),
+                ("access-control-request-method", "POST"),
+            ],
+            None,
+        ),
+        resp(
+            10,
+            204,
+            &[
+                ("access-control-allow-origin", "http://localhost:5173"),
+                ("access-control-allow-methods", "POST, GET"),
+            ],
+            None,
+            1.0,
+            false,
+        ),
+        req(11, "GET", "/ws", &[("upgrade", "websocket")], None),
+        resp(11, 101, &[], None, 1.0, false),
+    ];
+    let clean = evaluate_events(&good_events, &axum);
+    assert!(clean.is_empty(), "clean controls fired: {clean:?}");
+
+    // 2. header_missing + redirect_host_mismatch (webui-apache)
+    let apache = console_assets_in_catalog(&lookup, "webui-apache")?;
+    let apache_events = vec![
+        req(20, "GET", "/login", &[("host", "app.example.com")], None),
+        resp(
+            20,
+            302,
+            &[("location", "http://127.0.0.1:8080/dashboard")],
+            None,
+            4.0,
+            false,
+        ),
+    ];
+    let apache_findings = evaluate_events(&apache_events, &apache);
+    assert!(
+        apache_findings[&20]
+            .iter()
+            .any(|f| f.when == "header_missing")
+    );
+    assert!(
+        apache_findings[&20]
+            .iter()
+            .any(|f| f.when == "redirect_host_mismatch")
+    );
+
+    // 3. graphql_errors_present + response_latency_at_least
+    let gql = console_assets_in_catalog(&lookup, "graphql-api")?;
+    let gql_events = vec![
+        req(
+            30,
+            "POST",
+            "/graphql",
+            &[("content-type", "application/json")],
+            Some(r#"{"query":"query { viewer { id } }"}"#),
+        ),
+        resp(
+            30,
+            200,
+            &[("content-type", "application/json")],
+            Some(r#"{"data":null,"errors":[{"message":"forbidden"}]}"#),
+            2500.0,
+            false,
+        ),
+    ];
+    let gql_findings = evaluate_events(&gql_events, &gql);
+    assert!(
+        gql_findings[&30]
+            .iter()
+            .any(|f| f.when == "graphql_errors_present")
+    );
+    assert!(
+        gql_findings[&30]
+            .iter()
+            .any(|f| f.when == "response_latency_at_least")
+    );
+
+    // 4. grpc_status_nonzero (both non-zero code and missing trailer)
+    let grpc = console_assets_in_catalog(&lookup, "grpc-service")?;
+    let grpc_events = vec![
+        req(
+            40,
+            "POST",
+            "/acme.Auth/Login",
+            &[("content-type", "application/grpc")],
+            None,
+        ),
+        resp(
+            40,
+            200,
+            &[("content-type", "application/grpc"), ("grpc-status", "7")],
+            None,
+            5.0,
+            false,
+        ),
+        req(
+            41,
+            "POST",
+            "/acme.Auth/Ping",
+            &[("content-type", "application/grpc")],
+            None,
+        ),
+        resp(
+            41,
+            200,
+            &[("content-type", "application/grpc"), ("grpc-status", "0")],
+            None,
+            5.0,
+            false,
+        ),
+    ];
+    let grpc_findings = evaluate_events(&grpc_events, &grpc);
+    assert!(
+        grpc_findings[&40]
+            .iter()
+            .any(|f| f.when == "grpc_status_nonzero")
+    );
+    assert!(!grpc_findings.contains_key(&41));
+
+    // 5. header_matches
+    let custom = ConsoleAssets {
+        id: "probe-hdr".to_string(),
+        version: "0.1.0".to_string(),
+        shapes: Vec::new(),
+        lint: vec![LintRule {
+            id: "probe.nginx".to_string(),
+            severity: "info".to_string(),
+            when: "header_matches".to_string(),
+            params: serde_json::Map::from_iter([
+                ("side".to_string(), serde_json::json!("response")),
+                ("name".to_string(), serde_json::json!("server")),
+                ("contains".to_string(), serde_json::json!("nginx")),
+            ]),
+            group: None,
+            message: "detected nginx".to_string(),
+        }],
+    };
+    let hdr_events = vec![
+        req(50, "GET", "/", &[], None),
+        resp(50, 200, &[("server", "nginx/1.27")], None, 1.0, false),
+    ];
+    let hdr_findings = evaluate_events(&hdr_events, &custom);
+    assert_eq!(hdr_findings[&50].len(), 1);
+    assert_eq!(hdr_findings[&50][0].id, "probe.nginx");
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn rules_subdir_symlink_and_nospace_id_fork_are_hardened() -> std::io::Result<()> {
+    let root = TestRoot::new("rules-symlink")?;
+    good_connector(&root)?;
+    let evil_dir = root.path().join("evil");
+    std::fs::create_dir_all(&evil_dir)?;
+    std::fs::write(
+        evil_dir.join("connector.toml"),
+        "id=\"evil\"\nname=\"Evil\"\nversion=\"0.1.0\"\nblind_spots=[\"test\"]\n",
+    )?;
+    // Symlink rules/ -> parent library root must be rejected as Containment.
+    std::os::unix::fs::symlink(root.path(), evil_dir.join("rules"))?;
+    let res = find(&[root.path().to_path_buf()], "evil");
+    assert!(
+        matches!(res, Err(ConnectorError::Containment { .. })),
+        "symlinked rules/ dir must fail closed: {res:?}"
+    );
+    std::fs::remove_file(evil_dir.join("rules"))?;
+
+    // No-space `id="evil"` must fork cleanly without producing duplicate-key TOML.
+    let fork_out = TestRoot::new("nospace-fork")?;
+    let lookup = LookupRoots::explicit_dir(root.path().to_path_buf());
+    let forked = init_connector(&lookup, "forked-evil", Some("evil"), fork_out.path())
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
+    assert!(forked.join("connector.toml").is_file());
+    let (report, code) = check(&[fork_out.path().to_path_buf()], "forked-evil");
+    assert_eq!(code, 0, "{report}");
+    Ok(())
+}

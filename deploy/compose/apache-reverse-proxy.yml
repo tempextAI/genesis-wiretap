@@ -1,0 +1,56 @@
+# Docker Compose sidecar template: Apache httpd -> Wiretap -> upstream app.
+#
+# Shares the Apache container network namespace: Apache listens on port 80
+# (exposed on host 127.0.0.1:8088) and proxies internally to Wiretap on
+# 127.0.0.1:4097, which forwards to upstream on 127.0.0.1:8080 using the
+# built-in `webui-apache` connector. Inspect live from the host with:
+#   genesis-wiretap workbench --log ./wiretap-captures/apache-session.jsonl --follow
+#
+# Start from the repository root with your host UID/GID so bind-mounted
+# mode-0600 captures are readable immediately on the host:
+#   mkdir -p ./wiretap-captures
+#   WIRETAP_UID=$(id -u) WIRETAP_GID=$(id -g) docker compose -f deploy/compose/apache-reverse-proxy.yml up --build
+
+services:
+  apache:
+    image: httpd:2.4-alpine
+    ports:
+      - "127.0.0.1:8088:80"
+    # Mount your Apache vhost with:
+    #   ProxyPreserveHost On
+    #   ProxyPass / http://127.0.0.1:4097/
+    #   ProxyPassReverse / http://127.0.0.1:4097/
+
+  upstream:
+    image: ${APP_IMAGE:-hashicorp/http-echo:1.0}
+    network_mode: "service:apache"
+    command: ["-listen=127.0.0.1:8080", "-text={\"backend\":\"apache-upstream\"}"]
+
+  wiretap:
+    build:
+      context: ../..
+      dockerfile: deploy/Dockerfile
+    network_mode: "service:apache"
+    user: "${WIRETAP_UID:-1000}:${WIRETAP_GID:-1000}"
+    depends_on:
+      - apache
+      - upstream
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    volumes:
+      - ../../wiretap-captures:/var/run/wiretap
+    command:
+      - proxy
+      - --upstream
+      - http://127.0.0.1:8080
+      - --host
+      - 127.0.0.1
+      - --listen
+      - "4097"
+      - --connector
+      - webui-apache
+      - --log
+      - /var/run/wiretap/apache-session.jsonl

@@ -6,7 +6,9 @@
 
 HTTP/1.1 · HTTP/2 · WebSocket · SSE · GraphQL · gRPC / Protobuf · MCP 2026 · JSON-RPC Stdio
 
-`Rust 1.100.1 (Edition 2024)` · `Zero unwrap / expect / panic! / unsafe` · `Offline-First` · `Bounded Memory & I/O`
+<!-- wiretap-readme:meta:begin -->
+`v1.1.0` · `Rust 1.100.1 (Edition 2024)` · `15 LLM Provider Adapters` · `Zero unwrap / expect / panic! / unsafe` · `Offline-First` · `Bounded Memory & I/O`
+<!-- wiretap-readme:meta:end -->
 
 <br>
 
@@ -22,40 +24,102 @@ HTTP/1.1 · HTTP/2 · WebSocket · SSE · GraphQL · gRPC / Protobuf · MCP 2026
 
 Genesis Wiretap records, inspects, filters, rewrites, mocks, compares, replays, and sanitizes network and stdio protocol conversations from one fast binary. Every mode shares one additive JSONL evidence schema (`WireEvent`), bounded memory budgets, owner-only `0600` capture files on Unix, and zero-network-CDN local interfaces.
 
+## Install
+
+```sh
+# macOS / Linux (Homebrew)
+brew install tempextAI/tap/genesis-wiretap
+
+# Rust prebuilt binary (cargo-binstall)
+cargo binstall genesis-wiretap
+
+# macOS / Linux (SHA-256 verified release installer)
+curl -fsSL https://raw.githubusercontent.com/tempextAI/genesis-wiretap/main/install.sh | sh
+```
+
+```powershell
+# Windows (Scoop or PowerShell installer)
+scoop install genesis-wiretap
+irm https://raw.githubusercontent.com/tempextAI/genesis-wiretap/main/install.ps1 | iex
+```
+
+Verify installation and check for stale `PATH` binaries or broken proxy/CA variables:
+
+```sh
+genesis-wiretap doctor --env
+```
+
+For step-by-step plain-language recipes covering **Web UI -> Axum/Tower**, **Apache**, **Nginx**, **local APIs**, **LLM routers**, and **MCP**, see [guides/quickstart-recipes.md](guides/quickstart-recipes.md).
+
 ## Key Capabilities
 
 | Area | What Ships Out of the Box |
 | --- | --- |
-| **Zero-Friction Capture** | `exec -- <cmd>` (ephemeral `0700` CA + automatic proxy/TLS env injection), reverse `proxy`, TLS/plain-HTTP MITM `intercept` (HTTP/1.1 + HTTP/2 + WebSocket), and newline `stdio` tap |
+| **Zero-Friction Capture** | Interactive `shell` (fresh terminal with active proxy/CA), one-shot `exec -- <cmd>` (ephemeral `0700` CA + 9-var CA/proxy injection), reverse `proxy`, TLS/plain-HTTP MITM `intercept` (HTTP/1.1 + HTTP/2 + WebSocket), and newline `stdio` tap |
+| **Passive LLM Provider Streams** | Non-mutating stream adapters for 15 providers (`Anthropic`, `OpenAI Responses/Chat`, `Google Gemini/Vertex`, `xAI`, `OpenRouter`, `Mistral`, `Amazon Bedrock EventStream`, `DeepSeek`, `Groq`, `Kimi`, `MiniMax`, `Z.AI`, `Qwen`, local routers/Ollama) with pre-router `--harness opencode\|genesis-agent\|claude --router-url URL --stream-log FILE`, `providers list\|check`, `streams inspect`, and transport QoS & env diagnostics |
 | **Multi-Protocol Decoders** | Native HTTP/2 with gRPC trailers, bidirectional WebSocket frames (`text`, `binary`, `ping`, `pong`, `close`), zero-dependency GraphQL (operation, APQ, batch, GET, variable types without secret values, HTTP 200 errors), and zero-dependency gRPC / `grpc-web-text` / Protobuf wire decoder |
-| **Active MCP 2026 Workbench** | `mcp-call` CLI (Streamable HTTP JSON/SSE + CLI-only stdio) and 7th Web Workbench `MCP` screen with live `tools/list`, `tools/call`, `resources/read`, `prompts/get`, and RFC 9728 / RFC 8414 OAuth + session diagnostics |
-| **Declarative Rules Engine** | `--rules rules.toml` across `proxy`, `up`, `intercept`, `exec`, and `stdio`: inline mocks, `O_NOFOLLOW`-contained Map Local replies, header/body rewrites, MCP tool argument/result patches, delays, rate limits, and fault injection |
-| **Structured Filtering & Transfer** | Shared `FilterExpr` (`method`, `path`, `status>=400`, `ms>100`, `proto:h2\|ws\|graphql\|grpc\|mcp`, `has:error`, `side`, `id`, `kind`, globbing, negation) across `tail`, `export`, TUI, and Web Workbench; `export` (`har`, `curl`, `openapi`, `jsonl`) and `import --format har` |
+| **Active MCP 2026 Workbench** | `mcp-setup` client config generator (`claude`, `codex`, `cursor`, `vscode`), `mcp-call` CLI (Streamable HTTP JSON/SSE + CLI-only stdio), and 7th Web Workbench `MCP` screen with live `tools/list`, `tools/call`, `resources/read`, `prompts/get`, and RFC 9728 / RFC 8414 OAuth + session diagnostics |
+| **Declarative Rules Engine** | `--rules rules.toml` across `proxy`, `up`, `intercept`, `exec`, `shell`, and `stdio`: inline mocks, `O_NOFOLLOW`-contained Map Local replies, header/body rewrites, MCP tool argument/result patches, delays, rate limits, and fault injection |
+| **Structured Filtering & Transfer** | Shared `FilterExpr` (`method`, `path`, `status>=400`, `ms>100`, `proto:h2\|ws\|graphql\|grpc\|mcp`, `has:error`, `side`, `id`, `kind`, globbing, negation) across `tail`, `export`, TUI, and Web Workbench; `export` (`har`, `curl`, `openapi`, `jsonl`, `otlp`, `mermaid-svg`, `pdf`), `import --format har`, 1-click Copy as cURL/fetch/Python, and browser **Export Sanitized** |
 | **Diffing, Scoring & Replay** | Dual-server `compare` with red-control divergence detection, stateful scored `run` scripts, single-exchange HTTP and WebSocket frame replay (`/__wiretap/replay`, `/__wiretap/ws-replay`), and deterministic post-capture `sanitize` with SHA-256 integrity receipts |
 
 ---
 
 ## 60-Second Quickstart
 
-### One-Shot Auto-Intercept (`exec`)
+### Interactive Capture Shell (`shell`) or One-Shot Auto-Intercept (`exec`)
 
-Run any CLI, agent, or test suite through an ephemeral MITM proxy and session CA without modifying system trust stores:
+Open a terminal with an ephemeral proxy and session CA already wired in, or wrap a single command without touching system trust stores:
 
 ```sh
+# Open a fresh capture shell ($SHELL with proxy + CA env vars active)
+genesis-wiretap shell --log session.jsonl
+
+# Or wrap a single command
 genesis-wiretap exec --log session.jsonl -- curl -s https://api.example.com/v1/models
 ```
 
-`exec` starts an ephemeral loopback proxy, creates a `0700` CA directory, injects uppercase and lowercase proxy plus CA trust variables (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS`, `CURL_CA_BUNDLE`), flushes every event on exit, and removes temporary CA material.
+`shell` and `exec` start an ephemeral loopback proxy, create a `0700` CA directory, inject uppercase and lowercase proxy plus 9 standard CA trust variables (`SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS`, `CURL_CA_BUNDLE`, `GIT_SSL_CAINFO`, `AWS_CA_BUNDLE`, `DENO_CERT`, `CARGO_HTTP_CAINFO`, `PIP_CERT`), flush every event on exit, and remove temporary CA material. For shell export snippets with a running `intercept` proxy, run `eval "$(genesis-wiretap trust-env --format shell --ca-dir <dir> --proxy-port <port>)"`.
 
-### Reverse Proxy + Live 7-Screen Web Workbench
+### Passive LLM Provider Streams (Pre-Model-Router)
+
+Tap streaming LLM responses passively before requests enter a local model router or direct upstream API without editing host harness configs:
 
 ```sh
+# Capture streams before a local model router (injects proxy, CA trust, and router env vars)
+genesis-wiretap exec --harness claude --router-url http://127.0.0.1:4096 \
+  --log wire.jsonl --stream-log streams.jsonl -- claude
+
+genesis-wiretap exec --harness opencode --router-url http://127.0.0.1:4096 \
+  --log wire.jsonl --stream-log streams.jsonl -- opencode
+
+genesis-wiretap exec --harness genesis-agent --router-url http://127.0.0.1:4096 \
+  --log wire.jsonl --stream-log streams.jsonl -- genesis-agent
+
+# List built-in provider adapters, check proxy/CA env diagnostics, or inspect saved captures offline
+genesis-wiretap providers list --json
+genesis-wiretap providers check --json
+genesis-wiretap streams inspect --log wire.jsonl --json
+```
+
+### Reverse Proxy, 18 Built-In Connectors, and Live 7-Screen Web Workbench
+
+```sh
+# Built-in presets work from any directory (Axum/Tower, Apache, Nginx, GraphQL, gRPC, LLMs, MCP)
+genesis-wiretap connectors list
+genesis-wiretap connectors show webui-axum-tower
+genesis-wiretap connectors init my-axum --from webui-axum-tower
+
 genesis-wiretap proxy \
-  --upstream http://127.0.0.1:8080 \
+  --upstream http://127.0.0.1:3000 \
   --listen 4097 \
+  --connector webui-axum-tower \
   --log capture.jsonl \
-  --rules rules.toml
+  --open
 # Open http://127.0.0.1:4097/__wiretap/
+
+# Run shared connector lint rules in the terminal (or auto-detect)
+genesis-wiretap tail capture.jsonl --connector auto
 ```
 
 ### Active MCP 2026 Inspection & OAuth Diagnostics

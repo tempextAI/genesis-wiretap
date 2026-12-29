@@ -60,7 +60,7 @@ pub(super) fn log_claude_message(
             raw_headers: None,
             http_version: None,
             body_base64: None,
-            body: Some(bounded(line)),
+            body: Some(bounded(line).into_owned()),
             ms: 0.0,
             streamed: false,
         });
@@ -97,7 +97,7 @@ pub(super) fn log_claude_message(
             raw_headers: None,
             http_version: None,
             body_base64: None,
-            body: Some(bounded(line)),
+            body: Some(bounded(line).into_owned()),
             ms: 0.0,
             streamed: false,
         });
@@ -140,7 +140,7 @@ pub(super) fn log_claude_message(
         raw_headers: None,
         http_version: None,
         body_base64: None,
-        body: Some(bounded(line)),
+        body: Some(bounded(line).into_owned()),
         side: side.to_string(),
     });
 }
@@ -232,7 +232,7 @@ pub(super) fn log_line(
                 raw_headers: None,
                 http_version: None,
                 body_base64: None,
-                body: Some(bounded(line)),
+                body: Some(bounded(line).into_owned()),
                 side: side.to_string(),
             });
         }
@@ -257,7 +257,7 @@ pub(super) fn log_line(
                 raw_headers: None,
                 http_version: None,
                 body_base64: None,
-                body: Some(bounded(line)),
+                body: Some(bounded(line).into_owned()),
                 ms: 0.0, // per-message latency is not measurable at a byte tap
                 streamed: false,
             });
