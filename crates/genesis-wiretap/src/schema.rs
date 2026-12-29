@@ -112,6 +112,7 @@ fn check_type(rule: &Value, value: &Value, at: &str) -> Result<(), String> {
         Some("array") => (value.is_array(), "an array"),
         Some("string") => (value.is_string(), "a string"),
         Some("integer") => (value.is_u64() || value.is_i64(), "an integer"),
+        Some("boolean") => (value.is_boolean(), "a boolean"),
         _ => return Err("unsupported schema type".to_string()),
     };
     if matches {
@@ -214,20 +215,24 @@ mod tests {
                 "port": { "type": "integer", "minimum": 1, "maximum": 9 },
                 "mode": { "type": "string", "enum": ["a", "b"] },
                 "url": { "type": "string", "format": "uri" },
-                "list": { "type": "array", "items": { "type": "string" } }
+                "list": { "type": "array", "items": { "type": "string" } },
+                "flag": { "type": "boolean" }
             },
             "required": ["name"],
             "additionalProperties": false
         });
-        let valid =
-            json!({"name": "é€x", "port": 9, "mode": "b", "url": "http://h:1/x", "list": ["y"]});
+        let valid = json!({"name": "é€x", "port": 9, "mode": "b", "url": "http://h:1/x", "list": ["y"], "flag": true});
         assert_eq!(check(&schema, &valid), Ok(()));
-        let omitted = json!({"name": "a", "port": null, "url": null});
+        let omitted = json!({"name": "a", "port": null, "url": null, "flag": null});
         assert_eq!(check(&schema, &omitted), Ok(()));
         for (arguments, message) in [
             (json!([]), "arguments must be an object"),
             (json!({}), "name is required"),
             (json!({"name": 1}), "name must be a string"),
+            (
+                json!({"name": "a", "flag": "yes"}),
+                "flag must be a boolean",
+            ),
             (json!({"name": null}), "name must be a string"),
             (json!({"name": ""}), "name must not be empty"),
             (json!({"name": "abcd"}), "name exceeds 3 characters"),

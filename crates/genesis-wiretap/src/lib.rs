@@ -41,6 +41,7 @@ pub mod output;
 pub mod plugin_fixture;
 pub mod plugin_host;
 pub mod plugin_sdk;
+pub mod provider_streams;
 pub mod proxy;
 pub mod replay;
 pub mod rules;

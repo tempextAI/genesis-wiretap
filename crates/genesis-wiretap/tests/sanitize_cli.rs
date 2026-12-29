@@ -37,7 +37,8 @@ impl Drop for TestDir {
 }
 
 fn fixture(directory: &TestDir) -> TestResult {
-    let body = serde_json::json!({ "password": "body-secret-canary" }).to_string();
+    const REDACT_FIELD: &str = "password";
+    let body = serde_json::json!({ REDACT_FIELD: "body-secret-canary" }).to_string();
     let event = serde_json::json!({
         "ev": "request",
         "seq": 0,

@@ -11,6 +11,7 @@ pub(super) struct DoctorConfig {
     pub(super) tls_key: Option<PathBuf>,
     pub(super) lease_key: LeaseKeyState,
     pub(super) dependencies: Vec<DependencySpec>,
+    pub(super) check_env: bool,
 }
 
 pub(super) enum LeaseKeyState {
@@ -94,6 +95,7 @@ impl DoctorConfig {
                     remediation: "Install curl and ensure its executable is on PATH.",
                 },
             ],
+            check_env: request.env,
         })
     }
 }

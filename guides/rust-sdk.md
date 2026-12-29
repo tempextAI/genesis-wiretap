@@ -1,6 +1,6 @@
 # Rust Library and Embedding SDK Guide
 
-Genesis Wiretap ships as both a standalone binary and a Rust library (`genesis-wiretap = "1.0.0"`).
+Genesis Wiretap ships as both a standalone binary and a Rust library (`genesis-wiretap = "1.1.0"`).
 Embed its capture log, HTTP/2 client, TLS MITM proxy, and reverse proxy inside your Rust services.
 You can also call its rule engine, MCP client, protocol decoders, exporters, and sanitizer from test harnesses.
 
@@ -13,7 +13,7 @@ Add the crate to `Cargo.toml`:
 
 ```toml
 [dependencies]
-genesis-wiretap = "1.0.0"
+genesis-wiretap = "1.1.0"
 tokio = { version = "1", features = ["full"] }
 ```
 
@@ -41,7 +41,7 @@ cargo test --no-default-features
 | B | `mcp_client` | Active Streamable HTTP and stdio MCP client, OAuth diagnostics, and SSRF guard. |
 | B | `connectors`, `plugin_sdk`, `plugin_host`, `stdio` | Connector loader, v1 plugin codec and host runner, stdio JSON-RPC tap. |
 | C | `inspect` | `FilterExpr`, GraphQL and gRPC/Protobuf decoders, route inventory (`write_api`), OpenAPI 3.1 (`write_openapi`). |
-| C | `export` | Capture export (`har`, `curl`, `openapi`, `jsonl`) and HAR 1.2 import (`import_har`). |
+| C | `export` | Capture export (`har`, `curl`, `openapi`, `jsonl`, `otlp`, `mermaid-svg`, `pdf`) and HAR 1.2 import (`import_har`). |
 | C | `sanitize` | Deterministic capture redaction with BLAKE3 and SHA-256 integrity receipts. |
 | C | `compare`, `compare_runner`, `runner`, `replay` | Dual-server diffing, stateful scored scripts, and HTTP capture replay. |
 
@@ -438,7 +438,7 @@ fn inspect_examples() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Export, HAR Import, and Deterministic Sanitization (`export`, `sanitize`)
 
-`export::export_capture` converts a `WireEvent` JSONL log to HAR 1.2, POSIX-safe cURL, OpenAPI 3.1, or filtered JSONL (`ExportFormat::{Har, Curl, OpenApi, Jsonl}`).
+`export::export_capture` and `export::export_capture_bytes` convert a `WireEvent` JSONL log to HAR 1.2, POSIX-safe cURL, OpenAPI 3.1, filtered JSONL, OTLP/JSON traces, Mermaid sequence SVG, or a redacted PDF incident report (`ExportFormat::{Har, Curl, OpenApi, Jsonl, Otlp, MermaidSvg, Pdf}`).
 `export::import_har` converts a HAR 1.2 archive into a `0600` `WireEvent` JSONL file while redacting sensitive headers.
 `sanitize::run` writes a redacted copy of a `WireEvent` or `LosslessEvent` capture plus a hash-bound JSON receipt.
 The receipt records BLAKE3 and SHA-256 digests and verifies the source did not change during the run.

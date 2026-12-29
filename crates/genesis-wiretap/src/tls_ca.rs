@@ -9,9 +9,13 @@
 //! never added to system trust.
 
 //!
-//! Wiretap erases the encoded session keys it holds when it drops them. `ring`
-//! keeps its own parsed scalars and generation buffer, and does not erase them,
-//! so a memory dump of the process can still expose a session key.
+//! Wiretap erases the encoded session keys and `KeyPair` buffers it holds when
+//! it drops them. `rcgen` (`ring`) keeps its own parsed scalars and generation
+//! buffer without erasing them, and `rustls-graviola 0.4.6`'s
+//! `KeyProvider::load_private_key` takes an owned `PrivateKeyDer<'static>` and
+//! drops that temporary DER copy without zeroizing it (although `graviola`'s
+//! parsed signing keys zeroize on drop). A memory dump of the process can
+//! therefore still expose a session key.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -21,12 +25,26 @@ use std::sync::{Arc, Mutex};
 /// that opens CONNECTs to endless distinct names.
 const MAX_LEAF_HOSTS: usize = 1024;
 
+/// Standard CA bundle environment variables honored across common TLS stacks
+/// (OpenSSL, Python requests/pip, Node.js, curl, git, AWS CLI, Deno, Cargo).
+/// Single owner shared across `trust-env`, `exec`, `shell`, and env diagnostics.
+pub const CA_ENV_VARS: [&str; 9] = [
+    "SSL_CERT_FILE",
+    "REQUESTS_CA_BUNDLE",
+    "NODE_EXTRA_CA_CERTS",
+    "CURL_CA_BUNDLE",
+    "GIT_SSL_CAINFO",
+    "AWS_CA_BUNDLE",
+    "DENO_CERT",
+    "CARGO_HTTP_CAINFO",
+    "PIP_CERT",
+];
+
 use rcgen::{
     BasicConstraints, Certificate, CertificateParams, DnType, IsCa, KeyPair, KeyUsagePurpose,
     SanType,
 };
 use tokio_rustls::rustls::ServerConfig;
-use tokio_rustls::rustls::crypto::ring::sign::any_supported_type;
 use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use tokio_rustls::rustls::sign::{CertifiedKey, SingleCertAndKey};
 use zeroize::Zeroizing;
@@ -88,6 +106,17 @@ impl SessionCa {
     /// The CA certificate in PEM form (public certificate only).
     pub fn ca_cert_pem(&self) -> &str {
         &self.ca_pem
+    }
+
+    /// Base64-encoded SHA-256 digest of the CA's RFC 5280 SubjectPublicKeyInfo
+    /// DER bytes, matching Chromium's `--ignore-certificate-errors-spki-list`.
+    pub fn spki_sha256_base64(&self) -> String {
+        use base64::Engine as _;
+        use sha2::{Digest as _, Sha256};
+
+        let spki_der = self.ca_key.public_key_der();
+        let digest = Sha256::digest(&spki_der);
+        base64::engine::general_purpose::STANDARD.encode(digest)
     }
 
     /// The CA private key in PKCS#8 PEM, for fixtures that need a key pair.
@@ -178,13 +207,18 @@ pub(crate) fn ensure_tls_provider() -> Result<(), String> {
     crate::security::ensure_tls_provider()
 }
 
-/// Pair a chain with a key that its caller erases. The signature refuses a
-/// plain key, and nothing here depends on how rustls frees one.
+/// Pair a certificate chain with a caller-zeroized key. The signature refuses
+/// an unwrapped `PrivateKeyDer` so callers erase their own copy; note that
+/// `KeyProvider::load_private_key` requires an owned `PrivateKeyDer<'static>`
+/// clone that `rustls-graviola 0.4.6` drops without zeroizing after parsing.
 pub(crate) fn certify(
     chain: Vec<CertificateDer<'static>>,
     key: &Zeroizing<PrivateKeyDer<'static>>,
 ) -> Result<CertifiedKey, tokio_rustls::rustls::Error> {
-    let certified = CertifiedKey::new(chain, any_supported_type(key)?);
+    let signing_key = tls_provider()
+        .key_provider
+        .load_private_key(key.clone_key())?;
+    let certified = CertifiedKey::new(chain, signing_key);
     certified.keys_match()?;
     Ok(certified)
 }
@@ -221,6 +255,11 @@ mod tests {
         assert!(ca.ca_key_pem().contains("PRIVATE KEY"));
         // The public cert must not carry private key material.
         assert!(!ca.ca_cert_pem().contains("PRIVATE KEY"));
+        // SPKI SHA-256 base64 digest must decode to exactly 32 bytes.
+        let spki = ca.spki_sha256_base64();
+        let decoded = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, &spki)
+            .map_err(|e| e.to_string())?;
+        assert_eq!(decoded.len(), 32);
         Ok(())
     }
 

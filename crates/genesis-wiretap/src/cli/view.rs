@@ -90,11 +90,13 @@ fn open(
     display: Option<Display>,
 ) -> Result<(), String> {
     let (look, once) = display.unwrap_or_default();
+    let connector = console_assets_for(flags)?.map(|arc| (*arc).clone());
     let options = genesis_wiretap::tui::Options {
         follow: flags.has("follow"),
         replay_target: flags.get("replay-target"),
         look,
         once,
+        connector,
     };
     genesis_wiretap::tui::open(source, options).map_err(|e| e.to_string())
 }
@@ -636,11 +638,135 @@ impl TailExchangeContext {
     }
 }
 
-fn render_tail_pass_filtered(
+struct TailLintState {
+    evaluator: Option<genesis_wiretap::connectors::ConnectorEvaluator>,
+    auto_catalog: Option<(
+        genesis_wiretap::connectors::LookupRoots,
+        Vec<genesis_wiretap::connectors::Connector>,
+    )>,
+    sample_events: Vec<WireEvent>,
+    emitted: std::collections::BTreeSet<(u64, String)>,
+}
+
+impl TailLintState {
+    fn from_flags(flags: &Flags) -> Result<Option<Self>, String> {
+        use genesis_wiretap::connectors;
+        let Some(raw) = flags.get("connector") else {
+            return Ok(None);
+        };
+        let lookup = connectors::LookupRoots::resolve(flags.get("connectors-dir"));
+        if raw == "auto" {
+            let catalog = connectors::load_catalog(&lookup).map_err(|e| e.to_string())?;
+            return Ok(Some(Self {
+                evaluator: None,
+                auto_catalog: Some((lookup, catalog)),
+                sample_events: Vec::with_capacity(32),
+                emitted: std::collections::BTreeSet::new(),
+            }));
+        }
+        let assets =
+            connectors::console_assets_in_catalog(&lookup, raw).map_err(|e| e.to_string())?;
+        Ok(Some(Self {
+            evaluator: Some(connectors::ConnectorEvaluator::new(assets)),
+            auto_catalog: None,
+            sample_events: Vec::new(),
+            emitted: std::collections::BTreeSet::new(),
+        }))
+    }
+
+    fn observe(
+        &mut self,
+        event: &WireEvent,
+        color: bool,
+        matched: bool,
+    ) -> (Option<String>, Vec<String>) {
+        use genesis_wiretap::connectors::{
+            ConnectorEvaluator, LintSeverity, console_assets_in_catalog, detect_connectors,
+        };
+        let mut announcement = None;
+        let mut just_activated_ex_id = None;
+        if self.evaluator.is_none()
+            && let Some((lookup, catalog)) = &self.auto_catalog
+        {
+            if self.sample_events.len() < 64 {
+                self.sample_events.push(event.clone());
+            }
+            if let Some(best) = detect_connectors(&self.sample_events, catalog, &[])
+                .into_iter()
+                .find(|c| c.score >= 4)
+                && let Ok(assets) = console_assets_in_catalog(lookup, &best.id)
+            {
+                let note = format!(
+                    "connector auto-detected: {} ({})",
+                    sanitize_terminal_text(&best.id),
+                    sanitize_terminal_text(&best.reasons.join(", "))
+                );
+                announcement = Some(if color {
+                    format!("      \x1b[36m[CONNECTOR] {note}\x1b[0m")
+                } else {
+                    format!("      [CONNECTOR] {note}")
+                });
+                let mut eval = ConnectorEvaluator::new(assets);
+                let mut last_id = None;
+                for prev in &self.sample_events {
+                    last_id = eval.ingest(prev);
+                }
+                just_activated_ex_id = Some(last_id);
+                self.evaluator = Some(eval);
+                self.auto_catalog = None;
+                self.sample_events = Vec::new();
+            } else if self.sample_events.len() >= 64 {
+                // Stop scanning after 64 unmatched events so long sessions do not re-scan forever.
+                self.auto_catalog = None;
+                self.sample_events = Vec::new();
+            }
+        }
+        let Some(eval) = &mut self.evaluator else {
+            return (announcement, Vec::new());
+        };
+        let findings = match just_activated_ex_id {
+            Some(Some(ex_id)) => eval.findings_for_exchange(ex_id),
+            Some(None) => Vec::new(),
+            None => eval.observe(event),
+        };
+        if !matched {
+            return (announcement, Vec::new());
+        }
+        let mut lines = Vec::with_capacity(findings.len());
+        for finding in findings {
+            if self.emitted.len() >= 16_384 {
+                self.emitted = std::collections::BTreeSet::new();
+            }
+            if !self
+                .emitted
+                .insert((finding.exchange_id, finding.id.clone()))
+            {
+                continue;
+            }
+            let msg = sanitize_terminal_text(&finding.message);
+            let id = sanitize_terminal_text(&finding.id);
+            let tag = finding.severity.tag();
+            if color {
+                let code = match finding.severity {
+                    LintSeverity::Bad => "\x1b[31m",
+                    LintSeverity::Warn => "\x1b[33m",
+                    LintSeverity::Info => "\x1b[36m",
+                };
+                lines.push(format!("      {code}[{tag}]\x1b[0m {id}: {msg}"));
+            } else {
+                lines.push(format!("      [{tag}] {id}: {msg}"));
+            }
+        }
+        (announcement, lines)
+    }
+}
+
+fn render_tail_pass_filtered_with_lint(
     lines: &[String],
     color: bool,
     filter: Option<&genesis_wiretap::inspect::FilterExpr>,
     context: &mut TailExchangeContext,
+    mut lint: Option<&mut TailLintState>,
 ) -> (Vec<String>, usize) {
     let mut rendered = Vec::new();
     let mut bad_lines = 0usize;
@@ -648,8 +774,16 @@ fn render_tail_pass_filtered(
         match serde_json::from_str::<WireEvent>(line) {
             Ok(event) => {
                 context.observe(&event);
-                if filter.is_none_or(|expr| context.matches(&event, expr)) {
+                let matched = filter.is_none_or(|expr| context.matches(&event, expr));
+                if matched {
                     rendered.push(format_tail_event_with_context(&event, color, Some(context)));
+                }
+                if let Some(lint_state) = lint.as_deref_mut() {
+                    let (announcement, diag_lines) = lint_state.observe(&event, color, matched);
+                    if let Some(note) = announcement {
+                        rendered.push(note);
+                    }
+                    rendered.extend(diag_lines);
                 }
             }
             Err(_) => bad_lines = bad_lines.saturating_add(1),
@@ -658,12 +792,23 @@ fn render_tail_pass_filtered(
     (rendered, bad_lines)
 }
 
+#[cfg(test)]
+fn render_tail_pass_filtered(
+    lines: &[String],
+    color: bool,
+    filter: Option<&genesis_wiretap::inspect::FilterExpr>,
+    context: &mut TailExchangeContext,
+) -> (Vec<String>, usize) {
+    render_tail_pass_filtered_with_lint(lines, color, filter, context, None)
+}
+
 /// Terminal tail: one-line-per-event rendering; --follow streams.
 pub(super) async fn run_tail(flags: Flags) -> Result<(), String> {
     let filter = flags
         .get("filter")
         .map(genesis_wiretap::inspect::FilterExpr::parse_strict)
         .transpose()?;
+    let mut lint_state = TailLintState::from_flags(&flags)?;
     let path = flags.require("log")?.to_string();
     let follow = flags.has("follow");
     let color = tail_color_enabled();
@@ -672,8 +817,13 @@ pub(super) async fn run_tail(flags: Flags) -> Result<(), String> {
     let mut bad_lines = 0usize;
     loop {
         let pass = reader.pass()?;
-        let (rendered, skipped) =
-            render_tail_pass_filtered(&pass.lines, color, filter.as_ref(), &mut context);
+        let (rendered, skipped) = render_tail_pass_filtered_with_lint(
+            &pass.lines,
+            color,
+            filter.as_ref(),
+            &mut context,
+            lint_state.as_mut(),
+        );
         bad_lines = bad_lines.saturating_add(skipped);
         for line in rendered {
             println!("{line}");
@@ -694,356 +844,5 @@ pub(super) async fn run_tail(flags: Flags) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::ffi::OsStr;
-
-    #[cfg(not(feature = "tui"))]
-    #[test]
-    fn tui_mode_explains_missing_feature_when_disabled() -> Result<(), String> {
-        let error = inspect(Flags::parse(&[])?, true)
-            .err()
-            .ok_or_else(|| "tui must fail without tui feature".to_string())?;
-        assert_eq!(
-            error,
-            "tui mode requires building with --features tui; use `console`, `workbench`, or `tail` instead"
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn sanitize_terminal_text_neutralizes_controls_c1_and_bidi_overrides() {
-        let input = "ok\x1b[31mred\x07\r\nforged\u{0080}\u{009b}2J\u{009f}\u{202e}rtl\u{2066}iso\u{2069}café";
-        let clean = sanitize_terminal_text(input);
-        assert!(!clean.contains('\x1b'));
-        assert!(!clean.contains('\r'));
-        assert!(!clean.contains('\n'));
-        assert!(!clean.contains('\x07'));
-        assert!(!clean.chars().any(is_unsafe_terminal_char));
-        assert!(clean.contains("ok"));
-        assert!(clean.contains("café"));
-        assert_eq!(
-            sanitize_terminal_text("GET /v1/café?ok=1"),
-            "GET /v1/café?ok=1"
-        );
-    }
-
-    #[test]
-    fn tail_rendering_respects_no_color_sanitizes_fields_and_counts_bad_lines() -> Result<(), String>
-    {
-        assert!(!color_enabled_for(None, false));
-        assert!(color_enabled_for(None, true));
-        assert!(color_enabled_for(Some(OsStr::new("")), true));
-        assert!(!color_enabled_for(Some(OsStr::new("1")), true));
-
-        let events = [
-            WireEvent::Request {
-                seq: 1,
-                t: 0,
-                id: 1,
-                method: "GET\x1b[31m".to_string(),
-                path: "/p\nforged\u{202e}".to_string(),
-                headers: BTreeMap::new(),
-                raw_headers: None,
-                http_version: None,
-                body_base64: None,
-                body: None,
-                side: "client".to_string(),
-            },
-            WireEvent::Response {
-                seq: 2,
-                t: 1,
-                id: 1,
-                side: "server".to_string(),
-                status: 200,
-                headers: BTreeMap::new(),
-                raw_headers: None,
-                http_version: None,
-                body_base64: None,
-                body: Some("hi\x1b]0;title\x07\u{009b}31m".to_string()),
-                ms: 1.5,
-                streamed: false,
-            },
-            WireEvent::Verdict {
-                seq: 3,
-                t: 2,
-                id: 1,
-                outcome: "diverged\x1b[1m".to_string(),
-                reasons: vec!["bad\nline\u{2066}".to_string()],
-            },
-            WireEvent::Note {
-                seq: 4,
-                t: 3,
-                text: "note\x1b[2J\r\nfake".to_string(),
-            },
-        ];
-
-        for event in &events {
-            let plain = format_tail_event(event, false);
-            assert!(
-                !plain.contains('\x1b'),
-                "plain output emitted ANSI: {plain:?}"
-            );
-            assert!(!plain.contains('\n'), "output forged newline: {plain:?}");
-            assert!(!plain.chars().any(is_unsafe_terminal_char), "{plain:?}");
-
-            let colored = format_tail_event(event, true);
-            assert!(colored.contains('\x1b'), "colored output omitted ANSI");
-            assert!(
-                !colored.contains('\n'),
-                "colored output forged newline: {colored:?}"
-            );
-        }
-
-        let lines = vec![
-            serde_json::to_string(&events[0]).map_err(|error| error.to_string())?,
-            "{not valid json".to_string(),
-            serde_json::to_string(&events[3]).map_err(|error| error.to_string())?,
-            "{\"ev\":".to_string(),
-        ];
-        let (rendered, skipped) = render_tail_pass(&lines, false);
-        assert_eq!(rendered.len(), 2);
-        assert_eq!(skipped, 2);
-        assert!(!rendered[0].contains('\x1b'));
-        assert!(!rendered[1].contains('\x1b'));
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn tail_filter_validates_strictly_before_opening_log() -> Result<(), String> {
-        let flags = Flags::parse(&[
-            "--log".to_string(),
-            "/nonexistent/wiretap-tail-should-not-open.jsonl".to_string(),
-            "--filter".to_string(),
-            "ms>abc".to_string(),
-        ])?;
-        let error = run_tail(flags)
-            .await
-            .err()
-            .ok_or_else(|| "invalid --filter must fail".to_string())?;
-        assert!(error.contains("invalid ms value"), "{error}");
-        Ok(())
-    }
-
-    #[test]
-    fn tail_filter_evaluates_structured_queries_with_request_context() -> Result<(), String> {
-        let events = [
-            WireEvent::Request {
-                seq: 1,
-                t: 0,
-                id: 10,
-                method: "POST".to_string(),
-                path: "/api/orders".to_string(),
-                headers: BTreeMap::new(),
-                raw_headers: None,
-                http_version: None,
-                body_base64: None,
-                body: Some("{}".to_string()),
-                side: "upstream".to_string(),
-            },
-            WireEvent::Response {
-                seq: 2,
-                t: 5,
-                id: 10,
-                side: "upstream".to_string(),
-                status: 502,
-                headers: BTreeMap::new(),
-                raw_headers: None,
-                http_version: None,
-                body_base64: None,
-                body: Some("bad gateway".to_string()),
-                ms: 120.0,
-                streamed: false,
-            },
-            WireEvent::Request {
-                seq: 3,
-                t: 10,
-                id: 11,
-                method: "GET".to_string(),
-                path: "/health".to_string(),
-                headers: BTreeMap::new(),
-                raw_headers: None,
-                http_version: None,
-                body_base64: None,
-                body: None,
-                side: "upstream".to_string(),
-            },
-            WireEvent::Response {
-                seq: 4,
-                t: 11,
-                id: 11,
-                side: "upstream".to_string(),
-                status: 200,
-                headers: BTreeMap::new(),
-                raw_headers: None,
-                http_version: None,
-                body_base64: None,
-                body: None,
-                ms: 1.0,
-                streamed: false,
-            },
-            WireEvent::Note {
-                seq: 5,
-                t: 12,
-                text: "startup note".to_string(),
-            },
-        ];
-        let lines: Vec<String> = events
-            .iter()
-            .map(|event| serde_json::to_string(event).map_err(|error| error.to_string()))
-            .collect::<Result<Vec<_>, _>>()?;
-
-        let expr = genesis_wiretap::inspect::FilterExpr::parse_strict(
-            "method:POST path:/api/* status>=500",
-        )?;
-        let mut ctx = TailExchangeContext::default();
-        let (rendered, skipped) = render_tail_pass_filtered(&lines, false, Some(&expr), &mut ctx);
-        assert_eq!(skipped, 0);
-        assert_eq!(rendered.len(), 1);
-        assert!(rendered[0].contains("502"), "{}", rendered[0]);
-
-        let no_notes = genesis_wiretap::inspect::FilterExpr::parse_strict("-kind:note")?;
-        let mut ctx2 = TailExchangeContext::default();
-        let (rendered_no_notes, _) =
-            render_tail_pass_filtered(&lines, false, Some(&no_notes), &mut ctx2);
-        assert_eq!(rendered_no_notes.len(), 4);
-        Ok(())
-    }
-
-    #[test]
-    fn tail_renders_and_filters_graphql_grpc_h2_and_ws_events() -> Result<(), String> {
-        let events = [
-            WireEvent::Request {
-                seq: 1,
-                t: 0,
-                id: 1,
-                method: "POST".to_string(),
-                path: "/graphql".to_string(),
-                headers: BTreeMap::from([(
-                    "content-type".to_string(),
-                    "application/json".to_string(),
-                )]),
-                raw_headers: None,
-                http_version: Some("HTTP/2.0".to_string()),
-                body_base64: None,
-                body: Some(
-                    r#"{"operationName":"GetUser","query":"query GetUser { user { id } }"}"#
-                        .to_string(),
-                ),
-                side: "upstream".to_string(),
-            },
-            WireEvent::Response {
-                seq: 2,
-                t: 2,
-                id: 1,
-                side: "upstream".to_string(),
-                status: 200,
-                headers: BTreeMap::new(),
-                raw_headers: None,
-                http_version: Some("HTTP/2.0".to_string()),
-                body_base64: None,
-                body: Some(r#"{"errors":[{"message":"forbidden"}]}"#.to_string()),
-                ms: 2.0,
-                streamed: false,
-            },
-            WireEvent::Request {
-                seq: 3,
-                t: 5,
-                id: 2,
-                method: "POST".to_string(),
-                path: "/acme.Users/GetUser".to_string(),
-                headers: BTreeMap::from([(
-                    "content-type".to_string(),
-                    "application/grpc".to_string(),
-                )]),
-                raw_headers: None,
-                http_version: Some("HTTP/2.0".to_string()),
-                body_base64: None,
-                body: None,
-                side: "upstream".to_string(),
-            },
-            WireEvent::Response {
-                seq: 4,
-                t: 6,
-                id: 2,
-                side: "upstream".to_string(),
-                status: 200,
-                headers: BTreeMap::from([
-                    ("content-type".to_string(), "application/grpc".to_string()),
-                    ("grpc-status".to_string(), "7".to_string()),
-                ]),
-                raw_headers: None,
-                http_version: Some("HTTP/2.0".to_string()),
-                body_base64: None,
-                body: None,
-                ms: 1.0,
-                streamed: false,
-            },
-            WireEvent::WsFrame {
-                seq: 5,
-                t: 7,
-                id: 3,
-                frame_index: 0,
-                side: "client".to_string(),
-                opcode: "text".to_string(),
-                masked: true,
-                len: 4,
-                body: Some("ping".to_string()),
-                close_code: None,
-            },
-            WireEvent::WsFrame {
-                seq: 6,
-                t: 8,
-                id: 3,
-                frame_index: 1,
-                side: "server".to_string(),
-                opcode: "binary".to_string(),
-                masked: false,
-                len: 2,
-                body: None,
-                close_code: None,
-            },
-        ];
-        let lines: Vec<String> = events
-            .iter()
-            .map(|event| serde_json::to_string(event).map_err(|error| error.to_string()))
-            .collect::<Result<Vec<_>, _>>()?;
-
-        let (all, skipped) = render_tail_pass(&lines, false);
-        assert_eq!(skipped, 0);
-        assert_eq!(all.len(), 6);
-        assert!(all[0].contains("H2 GQL query GetUser"), "{}", all[0]);
-        assert!(
-            all[1].contains("H2 200") && all[1].contains("[1 err]"),
-            "{}",
-            all[1]
-        );
-        assert!(
-            all[3].contains("/acme.Users/GetUser [PERMISSION_DENIED]"),
-            "{}",
-            all[3]
-        );
-        assert!(all[4].contains("→ WS text (4 B) ping"), "{}", all[4]);
-        assert!(all[5].contains("← WS binary (2 B)"), "{}", all[5]);
-
-        let grpc_err = genesis_wiretap::inspect::FilterExpr::parse_strict("proto:grpc has:error")?;
-        let mut ctx = TailExchangeContext::default();
-        let (filtered, _) = render_tail_pass_filtered(&lines, false, Some(&grpc_err), &mut ctx);
-        assert_eq!(filtered.len(), 1);
-        assert!(filtered[0].contains("PERMISSION_DENIED"), "{}", filtered[0]);
-
-        let gql_filter =
-            genesis_wiretap::inspect::FilterExpr::parse_strict("proto:graphql proto:h2")?;
-        let mut ctx_gql = TailExchangeContext::default();
-        let (filtered_gql, _) =
-            render_tail_pass_filtered(&lines, false, Some(&gql_filter), &mut ctx_gql);
-        assert_eq!(filtered_gql.len(), 2);
-
-        let ws_filter = genesis_wiretap::inspect::FilterExpr::parse_strict("proto:ws")?;
-        let mut ctx_ws = TailExchangeContext::default();
-        let (filtered_ws, _) =
-            render_tail_pass_filtered(&lines, false, Some(&ws_filter), &mut ctx_ws);
-        assert_eq!(filtered_ws.len(), 2);
-        Ok(())
-    }
-}
+#[path = "view_tests.rs"]
+mod tests;

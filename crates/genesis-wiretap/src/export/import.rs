@@ -220,13 +220,13 @@ type ParsedHeaders = (BTreeMap<String, String>, Option<Vec<(String, String)>>);
 
 fn parse_har_headers(value: Option<&Value>, entry_idx: usize) -> Result<ParsedHeaders, String> {
     let mut headers = BTreeMap::new();
-    let mut ordered = Vec::new();
     let Some(raw) = value else {
         return Ok((headers, None));
     };
     let list = raw
         .as_array()
         .ok_or_else(|| format!("HAR entry {entry_idx}: headers must be a JSON array"))?;
+    let mut ordered = Vec::with_capacity(list.len());
     for header in list {
         let name = header
             .get("name")

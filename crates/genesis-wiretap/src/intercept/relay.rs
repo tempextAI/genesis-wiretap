@@ -51,10 +51,12 @@ pub(super) fn response_header_views(headers: &[(String, Vec<u8>)]) -> ResponseHe
         let text = String::from_utf8_lossy(value);
         let redacted = redact_header_bytes(name, value, &text);
         let lower = name.to_ascii_lowercase();
-        views.logged.insert(lower.clone(), redacted.clone());
-        ordered.push((lower, redacted.clone()));
+        views
+            .logged
+            .insert(lower.clone(), redacted.as_ref().to_owned());
+        ordered.push((lower, redacted.as_ref().to_owned()));
         views.lossless.push(if is_sensitive_header(name) {
-            RawHeader::new(name, redacted)
+            RawHeader::new(name, redacted.into_owned())
         } else {
             RawHeader::with_value_bytes(name, value)
         });
@@ -222,6 +224,7 @@ impl ResponseRelay<'_> {
         stream: &mut W,
         head: &TappedResponseHead,
         body: Incoming,
+        mut stream_tap: Option<crate::provider_streams::ActiveStreamTap>,
     ) -> Result<(), String> {
         let mut headers = response_header_views(&head.headers);
         let lossless_headers = std::mem::take(&mut headers.lossless);
@@ -254,9 +257,13 @@ impl ResponseRelay<'_> {
                 self.client_version,
                 self.budget.idle_timeout,
                 &mut capture,
+                stream_tap.as_mut(),
             )
             .await
         };
+        if let Some(tap) = stream_tap.take() {
+            drop(tap.finish(relay.as_ref().err().map(String::as_str)));
+        }
         self.record_and_finish_capture(head, headers, capture, relay)?;
         // Only signal completion after both logs accepted and flushed the response.
         let flushed_wire = self.log.flush_barrier().map_err(capture_error);
@@ -332,6 +339,7 @@ async fn relay_response_body<W: AsyncWriteExt + Unpin>(
     client_version: super::http::HttpVersion,
     idle_timeout: Duration,
     capture: &mut ResponseCapture<'_>,
+    mut stream_tap: Option<&mut crate::provider_streams::ActiveStreamTap>,
 ) -> Result<(), String> {
     while let Some(frame) = timeout(idle_timeout, body.frame())
         .await
@@ -343,6 +351,9 @@ async fn relay_response_body<W: AsyncWriteExt + Unpin>(
         let Some(bytes) = frame.data_ref() else {
             continue;
         };
+        if let Some(tap) = stream_tap.as_deref_mut() {
+            tap.on_chunk(bytes);
+        }
         capture.record(bytes).map_err(capture_error)?;
         let write_result = if client_version == super::http::HttpVersion::Http10 {
             timeout(idle_timeout, write_raw_body_chunk(stream, bytes)).await

@@ -32,19 +32,27 @@ pub(super) fn validate_import_flags(flags: &Flags) -> Result<(), String> {
 }
 
 pub(super) fn run_export(flags: Flags) -> Result<(), String> {
-    use genesis_wiretap::export::{ExportFormat, ExportOptions, export_capture};
+    use std::io::{IsTerminal, Write};
+
+    use genesis_wiretap::export::{ExportFormat, ExportOptions, export_capture_bytes};
     use genesis_wiretap::inspect::FilterExpr;
 
     validate_export_flags(&flags)?;
     let log_path = flags.require("log")?.to_string();
     let format = ExportFormat::parse(flags.require("format")?)?;
     let out_path = flags.get("out").map(str::to_string);
+    if format.is_binary() && out_path.is_none() && std::io::stdout().is_terminal() {
+        return Err(format!(
+            "refusing to write binary {} output to an interactive terminal; pass --out FILE",
+            format.as_str()
+        ));
+    }
     let filter = flags
         .get("filter")
         .map(FilterExpr::parse_strict)
         .transpose()?;
 
-    let rendered = export_capture(&ExportOptions {
+    let bytes = export_capture_bytes(&ExportOptions {
         log_path,
         format,
         out_path: out_path.clone(),
@@ -57,12 +65,16 @@ pub(super) fn run_export(flags: Flags) -> Result<(), String> {
                 serde_json::json!({
                     "format": format.as_str(),
                     "out": path,
-                    "bytes": rendered.len(),
+                    "bytes": bytes.len(),
                 })
             );
         }
         None => {
-            print!("{rendered}");
+            let mut stdout = std::io::stdout().lock();
+            stdout
+                .write_all(&bytes)
+                .and_then(|()| stdout.flush())
+                .map_err(|error| format!("write {} export to stdout: {error}", format.as_str()))?;
         }
     }
     Ok(())

@@ -35,6 +35,45 @@ impl LineReader {
         }
     }
 
+    /// Open `path` positioned at the last complete line boundary so subsequent
+    /// [`Self::pass`] calls emit only lines completed after opening (handling
+    /// later truncation, rotation, and an in-progress trailing line identically
+    /// to [`Self::new`]).
+    pub fn open_at_eof(path: impl Into<String>) -> Result<Self, String> {
+        Self::open_at_eof_inner(path.into())
+    }
+
+    fn open_at_eof_inner(path: String) -> Result<Self, String> {
+        let mut reader = Self::new(path);
+        let (mut file, id) = reader.open()?;
+        let len = file.metadata().map_err(|error| reader.named(error))?.len();
+        let offset = if len == 0 {
+            0
+        } else {
+            let window = u64::try_from(reader.limit).unwrap_or(u64::MAX);
+            let window_start = len.saturating_sub(window);
+            file.seek(SeekFrom::Start(window_start))
+                .map_err(|error| reader.named(error))?;
+            let mut tail_buf = Vec::new();
+            file.by_ref()
+                .take(crate::bounded_io::read_limit(reader.limit))
+                .read_to_end(&mut tail_buf)
+                .map_err(|error| reader.named(error))?;
+            if tail_buf.ends_with(b"\n") {
+                len
+            } else if let Some(last_nl) = tail_buf.iter().rposition(|byte| *byte == b'\n') {
+                window_start.saturating_add(u64::try_from(last_nl + 1).unwrap_or(u64::MAX))
+            } else if window_start == 0 {
+                0
+            } else {
+                len
+            }
+        };
+        reader.current = Some((file, id));
+        reader.offset = offset;
+        Ok(reader)
+    }
+
     pub fn pass(&mut self) -> Result<Pass, String> {
         let mut opened = if self.current.is_some() {
             None
@@ -291,6 +330,28 @@ mod tests {
             assert!(reader.pass()?.more);
             assert_eq!(reader.pass()?.lines, ["third file"]);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn open_at_eof_skips_initial_backlog_and_reads_new_lines() -> TestResult {
+        let log = Log::new("eof")?;
+        log.append(b"backlog-1\nbacklog-2\n")?;
+        let mut reader = LineReader::open_at_eof(log.0.to_string_lossy())?;
+        assert!(reader.pass()?.lines.is_empty());
+        log.append(b"live-1\nlive-2\n")?;
+        assert_eq!(reader.pass()?.lines, ["live-1", "live-2"]);
+        Ok(())
+    }
+
+    #[test]
+    fn open_at_eof_waits_for_trailing_partial_line_without_splitting_it() -> TestResult {
+        let log = Log::new("eof-partial")?;
+        log.append(b"done-1\n{\"ev\":\"no")?;
+        let mut reader = LineReader::open_at_eof(log.0.to_string_lossy())?;
+        assert!(reader.pass()?.lines.is_empty());
+        log.append(b"te\"}\n")?;
+        assert_eq!(reader.pass()?.lines, ["{\"ev\":\"note\"}"]);
         Ok(())
     }
 

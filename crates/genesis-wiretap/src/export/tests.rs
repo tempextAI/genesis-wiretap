@@ -706,3 +706,1106 @@ fn har_and_curl_preserve_http2_emit_ws_messages_and_filter_modern_protocols() ->
     assert!(matches!(jsonl_rows[0], WireEvent::Response { id: 1, .. }));
     Ok(())
 }
+
+fn find_otlp_attr<'a>(span: &'a Value, key: &str) -> Option<&'a Value> {
+    span["attributes"]
+        .as_array()?
+        .iter()
+        .find(|attr| attr["key"].as_str() == Some(key))
+        .map(|attr| &attr["value"])
+}
+
+#[test]
+fn otlp_export_maps_http_llm_streams_graphql_grpc_ws_mcp_and_strips_secrets() -> TestResult {
+    let dir = TempDir::new("otlp")?;
+    let log_path = dir.0.join("capture.jsonl");
+    let out_path = dir.0.join("traces.otlp.json");
+
+    let traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+    let mut anthropic_headers = BTreeMap::new();
+    anthropic_headers.insert("host".into(), "api.anthropic.com".into());
+    anthropic_headers.insert("content-type".into(), "application/json".into());
+    anthropic_headers.insert("x-api-key".into(), "fixture-anthropic-key-999".into());
+    anthropic_headers.insert("authorization".into(), "Bearer super-secret-bearer".into());
+    anthropic_headers.insert("traceparent".into(), traceparent.into());
+
+    let mut sse_resp_headers = BTreeMap::new();
+    sse_resp_headers.insert("content-type".into(), "text/event-stream".into());
+    sse_resp_headers.insert("set-cookie".into(), "session=super-secret-cookie".into());
+
+    let events = vec![
+        // 1. Anthropic SSE stream with W3C traceparent and secret query/headers.
+        WireEvent::Request {
+            seq: 1,
+            t: 1_000,
+            id: 10,
+            method: "POST".into(),
+            path: "/v1/messages?api_key=query-secret-123#frag".into(),
+            headers: anthropic_headers,
+            raw_headers: None,
+            http_version: Some("HTTP/2.0".into()),
+            body_base64: None,
+            body: Some(r#"{"model":"claude-sonnet-4-5","stream":true,"messages":[{"role":"user","content":"secret prompt body"}]}"#.into()),
+            side: "upstream".into(),
+        },
+        WireEvent::Response {
+            seq: 2,
+            t: 1_250,
+            id: 10,
+            side: "upstream".into(),
+            status: 200,
+            headers: sse_resp_headers,
+            raw_headers: None,
+            http_version: Some("HTTP/2.0".into()),
+            body_base64: None,
+            body: None,
+            ms: 250.5,
+            streamed: true,
+        },
+        WireEvent::Note {
+            seq: 3,
+            t: 1_050,
+            text: "sse[10] event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_01\",\"model\":\"claude-sonnet-4-5-20260101\",\"usage\":{\"input_tokens\":42,\"cache_read_input_tokens\":7}}}\n\n".into(),
+        },
+        WireEvent::Note {
+            seq: 4,
+            t: 1_120,
+            text: "sse[10] event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"hello\"}}\n\n".into(),
+        },
+        WireEvent::Note {
+            seq: 5,
+            t: 1_240,
+            text: "sse[10] event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":19}}\n\n".into(),
+        },
+        WireEvent::Verdict {
+            seq: 6,
+            t: 1_260,
+            id: 10,
+            outcome: "diverged".into(),
+            reasons: vec![
+                "header authorization: Bearer leaked-secret".into(),
+                "status differed".into(),
+            ],
+        },
+        // 2. MCP stdio JSON-RPC error exchange (deterministic blake3 IDs).
+        WireEvent::Request {
+            seq: 7,
+            t: 2_000,
+            id: 11,
+            method: "MCP RPC".into(),
+            path: "tools/call".into(),
+            headers: BTreeMap::new(),
+            raw_headers: None,
+            http_version: None,
+            body_base64: None,
+            body: Some(r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"inspect"}}"#.into()),
+            side: "client".into(),
+        },
+        WireEvent::Response {
+            seq: 8,
+            t: 2_015,
+            id: 11,
+            side: "server".into(),
+            status: 200,
+            headers: BTreeMap::new(),
+            raw_headers: None,
+            http_version: None,
+            body_base64: None,
+            body: Some(r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"denied"}}"#.into()),
+            ms: 15.0,
+            streamed: false,
+        },
+        // 3. WebSocket exchange with close frame event.
+        WireEvent::Request {
+            seq: 9,
+            t: 3_000,
+            id: 12,
+            method: "GET".into(),
+            path: "/ws".into(),
+            headers: BTreeMap::from([("upgrade".into(), "websocket".into())]),
+            raw_headers: None,
+            http_version: None,
+            body_base64: None,
+            body: None,
+            side: "upstream".into(),
+        },
+        WireEvent::Response {
+            seq: 10,
+            t: 3_010,
+            id: 12,
+            side: "upstream".into(),
+            status: 101,
+            headers: BTreeMap::new(),
+            raw_headers: None,
+            http_version: None,
+            body_base64: None,
+            body: None,
+            ms: 10.0,
+            streamed: true,
+        },
+        WireEvent::WsFrame {
+            seq: 11,
+            t: 3_050,
+            id: 12,
+            frame_index: 0,
+            side: "server".into(),
+            opcode: "close".into(),
+            masked: false,
+            len: 2,
+            body: None,
+            close_code: Some(1000),
+        },
+    ];
+    write_events(&log_path, &events)?;
+
+    let rendered = export_capture(&ExportOptions {
+        log_path: log_path.to_string_lossy().into_owned(),
+        format: ExportFormat::Otlp,
+        out_path: Some(out_path.to_string_lossy().into_owned()),
+        filter: None,
+    })?;
+
+    // Strict privacy: no secrets, query values, or raw bodies may appear in OTLP JSON.
+    for secret in [
+        "fixture-anthropic-key-999",
+        "super-secret-bearer",
+        "super-secret-cookie",
+        "query-secret-123",
+        "secret prompt body",
+        "leaked-secret",
+    ] {
+        assert!(
+            !rendered.contains(secret),
+            "OTLP leaked {secret}: {rendered}"
+        );
+    }
+
+    let doc: Value = serde_json::from_str(&rendered)?;
+    let spans = doc["resourceSpans"][0]["scopeSpans"][0]["spans"]
+        .as_array()
+        .ok_or("missing OTLP spans array")?;
+    assert_eq!(spans.len(), 3);
+
+    // Span 0: Anthropic SSE with W3C traceparent preserved + gen_ai.* attributes + redacted verdict.
+    let s0 = &spans[0];
+    assert_eq!(s0["traceId"], "4bf92f3577b34da6a3ce929d0e0e4736");
+    assert_eq!(s0["parentSpanId"], "00f067aa0ba902b7");
+    assert_eq!(s0["spanId"].as_str().map(str::len), Some(16));
+    assert_eq!(s0["name"], "POST /v1/messages");
+    assert_eq!(s0["status"]["code"], 1);
+    assert_eq!(
+        find_otlp_attr(s0, "url.path").and_then(|v| v["stringValue"].as_str()),
+        Some("/v1/messages")
+    );
+    assert_eq!(
+        find_otlp_attr(s0, "gen_ai.system").and_then(|v| v["stringValue"].as_str()),
+        Some("anthropic")
+    );
+    assert_eq!(
+        find_otlp_attr(s0, "gen_ai.response.model").and_then(|v| v["stringValue"].as_str()),
+        Some("claude-sonnet-4-5-20260101")
+    );
+    assert_eq!(
+        find_otlp_attr(s0, "gen_ai.usage.input_tokens").and_then(|v| v["intValue"].as_str()),
+        Some("42")
+    );
+    assert_eq!(
+        find_otlp_attr(s0, "gen_ai.usage.output_tokens").and_then(|v| v["intValue"].as_str()),
+        Some("19")
+    );
+    assert_eq!(
+        find_otlp_attr(s0, "gen_ai.usage.cache_read_tokens").and_then(|v| v["intValue"].as_str()),
+        Some("7")
+    );
+    assert_eq!(
+        find_otlp_attr(s0, "wiretap.stream.ttfe_ms").and_then(|v| v["intValue"].as_str()),
+        Some("50")
+    );
+    assert_eq!(s0["events"][0]["name"], "wiretap.verdict");
+
+    // Span 1: MCP stdio JSON-RPC error => STATUS_CODE_ERROR (2) + deterministic 32-hex traceId.
+    let s1 = &spans[1];
+    assert_eq!(s1["traceId"].as_str().map(str::len), Some(32));
+    assert!(s1.get("parentSpanId").is_none());
+    assert_eq!(s1["name"], "MCP RPC tools/call");
+    assert_eq!(s1["status"]["code"], 2);
+    assert_eq!(
+        find_otlp_attr(s1, "rpc.system").and_then(|v| v["stringValue"].as_str()),
+        Some("mcp")
+    );
+    assert_eq!(
+        find_otlp_attr(s1, "rpc.method").and_then(|v| v["stringValue"].as_str()),
+        Some("tools/call")
+    );
+
+    // Span 2: WebSocket close event recorded.
+    let s2 = &spans[2];
+    assert_eq!(
+        find_otlp_attr(s2, "network.protocol.name").and_then(|v| v["stringValue"].as_str()),
+        Some("websocket")
+    );
+    assert_eq!(
+        find_otlp_attr(s2, "wiretap.ws.frame_count").and_then(|v| v["intValue"].as_str()),
+        Some("1")
+    );
+    assert_eq!(s2["events"][0]["name"], "websocket.close");
+
+    // Deterministic output on repeat run + filter support.
+    let again = export_capture(&ExportOptions {
+        log_path: log_path.to_string_lossy().into_owned(),
+        format: ExportFormat::Otlp,
+        out_path: None,
+        filter: None,
+    })?;
+    assert_eq!(rendered, again);
+
+    let filtered = export_capture(&ExportOptions {
+        log_path: log_path.to_string_lossy().into_owned(),
+        format: ExportFormat::Otlp,
+        out_path: None,
+        filter: Some(FilterExpr::parse_strict("proto:mcp")?),
+    })?;
+    let fdoc: Value = serde_json::from_str(&filtered)?;
+    assert_eq!(
+        fdoc["resourceSpans"][0]["scopeSpans"][0]["spans"]
+            .as_array()
+            .map(Vec::len),
+        Some(1)
+    );
+    assert!(out_path.is_file());
+    assert_eq!(ExportFormat::parse("otlp")?, ExportFormat::Otlp);
+    assert_eq!(ExportFormat::parse("OTLP")?, ExportFormat::Otlp);
+    Ok(())
+}
+
+#[test]
+fn otlp_export_maps_graphql_grpc_mcp_result_is_error_and_redacts_urls_and_verdicts() -> TestResult {
+    let dir = TempDir::new("otlp-protocols")?;
+    let log_path = dir.0.join("protocols.jsonl");
+
+    let events = vec![
+        // 1. GraphQL query returning HTTP 200 with GraphQL errors.
+        WireEvent::Request {
+            seq: 0,
+            t: 1_000,
+            id: 1,
+            method: "POST".into(),
+            path: "/graphql".into(),
+            headers: BTreeMap::from([
+                ("host".into(), "gql.example.test".into()),
+                ("content-type".into(), "application/json".into()),
+            ]),
+            raw_headers: None,
+            http_version: None,
+            body_base64: None,
+            body: Some(
+                r#"{"operationName":"GetUser","query":"query GetUser { user { id } }"}"#.into(),
+            ),
+            side: "upstream".into(),
+        },
+        WireEvent::Response {
+            seq: 1,
+            t: 1_012,
+            id: 1,
+            side: "upstream".into(),
+            status: 200,
+            headers: BTreeMap::from([("content-type".into(), "application/json".into())]),
+            raw_headers: None,
+            http_version: None,
+            body_base64: None,
+            body: Some(r#"{"data":null,"errors":[{"message":"forbidden"}]}"#.into()),
+            ms: 12.0,
+            streamed: false,
+        },
+        // 2. HTTP/2 gRPC exchange returning nonzero grpc-status: 7.
+        WireEvent::Request {
+            seq: 2,
+            t: 2_000,
+            id: 2,
+            method: "POST".into(),
+            path: "/acme.Users/GetUser".into(),
+            headers: BTreeMap::from([
+                ("host".into(), "rpc.example.test".into()),
+                ("content-type".into(), "application/grpc+proto".into()),
+            ]),
+            raw_headers: None,
+            http_version: Some("HTTP/2.0".into()),
+            body_base64: None,
+            body: None,
+            side: "upstream".into(),
+        },
+        WireEvent::Response {
+            seq: 3,
+            t: 2_025,
+            id: 2,
+            side: "upstream".into(),
+            status: 200,
+            headers: BTreeMap::from([
+                ("content-type".into(), "application/grpc+proto".into()),
+                ("grpc-status".into(), "7".into()),
+            ]),
+            raw_headers: None,
+            http_version: Some("HTTP/2.0".into()),
+            body_base64: None,
+            body: None,
+            ms: 25.0,
+            streamed: false,
+        },
+        // 3. MCP tool call returning nested result.isError = true (no top-level error).
+        WireEvent::Request {
+            seq: 4,
+            t: 3_000,
+            id: 3,
+            method: "MCP RPC".into(),
+            path: "tools/call".into(),
+            headers: BTreeMap::new(),
+            raw_headers: None,
+            http_version: None,
+            body_base64: None,
+            body: Some(r#"{"jsonrpc":"2.0","id":9,"method":"tools/call"}"#.into()),
+            side: "client".into(),
+        },
+        WireEvent::Response {
+            seq: 5,
+            t: 3_005,
+            id: 3,
+            side: "server".into(),
+            status: 200,
+            headers: BTreeMap::new(),
+            raw_headers: None,
+            http_version: None,
+            body_base64: None,
+            body: Some(
+                r#"{"jsonrpc":"2.0","id":9,"result":{"isError":true,"content":[{"type":"text","text":"boom"}]}}"#
+                    .into(),
+            ),
+            ms: 5.0,
+            streamed: false,
+        },
+        // 4. Uppercase scheme with userinfo + mixed-case header verdict + inline URL verdict.
+        WireEvent::Request {
+            seq: 6,
+            t: 4_000,
+            id: 4,
+            method: "GET".into(),
+            path: concat!(
+                "HTTPS://alice:top-secret-pass",
+                "@",
+                "api.example.test:8443/v1/items?token=leak#frag"
+            )
+            .into(),
+            headers: BTreeMap::new(),
+            raw_headers: None,
+            http_version: None,
+            body_base64: None,
+            body: None,
+            side: "upstream".into(),
+        },
+        WireEvent::Response {
+            seq: 7,
+            t: 4_005,
+            id: 4,
+            side: "upstream".into(),
+            status: 200,
+            headers: BTreeMap::new(),
+            raw_headers: None,
+            http_version: None,
+            body_base64: None,
+            body: None,
+            ms: -5.0,
+            streamed: false,
+        },
+        WireEvent::Verdict {
+            seq: 8,
+            t: 4_006,
+            id: 4,
+            outcome: "diverged".into(),
+            reasons: vec![
+                "Header Authorization: Bearer leaked-header-val".into(),
+                concat!(
+                    "upstream HTTPS://bob:inline-secret",
+                    "@",
+                    "internal.test/a?key=k1 failed"
+                )
+                .into(),
+            ],
+        },
+    ];
+    write_events(&log_path, &events)?;
+
+    let rendered = export_capture(&ExportOptions {
+        log_path: log_path.to_string_lossy().into_owned(),
+        format: ExportFormat::Otlp,
+        out_path: None,
+        filter: None,
+    })?;
+
+    for secret in [
+        "top-secret-pass",
+        "alice",
+        "token=leak",
+        "frag",
+        "leaked-header-val",
+        "inline-secret",
+        "key=k1",
+    ] {
+        assert!(
+            !rendered.contains(secret),
+            "OTLP leaked {secret}: {rendered}"
+        );
+    }
+
+    let doc: Value = serde_json::from_str(&rendered)?;
+    let spans = doc["resourceSpans"][0]["scopeSpans"][0]["spans"]
+        .as_array()
+        .ok_or("missing OTLP spans array")?;
+    assert_eq!(spans.len(), 4);
+
+    // GraphQL span
+    assert_eq!(spans[0]["name"], "GraphQL query GetUser");
+    assert_eq!(spans[0]["status"]["code"], 2);
+    assert_eq!(
+        find_otlp_attr(&spans[0], "graphql.operation.type").and_then(|v| v["stringValue"].as_str()),
+        Some("query")
+    );
+    assert_eq!(
+        find_otlp_attr(&spans[0], "graphql.operation.name").and_then(|v| v["stringValue"].as_str()),
+        Some("GetUser")
+    );
+    assert_eq!(
+        find_otlp_attr(&spans[0], "graphql.error.count").and_then(|v| v["intValue"].as_str()),
+        Some("1")
+    );
+
+    // gRPC HTTP/2 span
+    assert_eq!(spans[1]["name"], "gRPC /acme.Users/GetUser");
+    assert_eq!(spans[1]["status"]["code"], 2);
+    assert_eq!(
+        find_otlp_attr(&spans[1], "network.protocol.name").and_then(|v| v["stringValue"].as_str()),
+        Some("grpc")
+    );
+    assert_eq!(
+        find_otlp_attr(&spans[1], "network.protocol.version")
+            .and_then(|v| v["stringValue"].as_str()),
+        Some("2.0")
+    );
+    assert_eq!(
+        find_otlp_attr(&spans[1], "rpc.service").and_then(|v| v["stringValue"].as_str()),
+        Some("acme.Users")
+    );
+    assert_eq!(
+        find_otlp_attr(&spans[1], "rpc.method").and_then(|v| v["stringValue"].as_str()),
+        Some("GetUser")
+    );
+    assert_eq!(
+        find_otlp_attr(&spans[1], "rpc.grpc.status_code").and_then(|v| v["intValue"].as_str()),
+        Some("7")
+    );
+
+    // MCP nested result.isError = true span
+    assert_eq!(spans[2]["status"]["code"], 2);
+
+    // Uppercase URL + negative duration clamped to startTimeUnixNano + redacted verdict
+    assert_eq!(
+        find_otlp_attr(&spans[3], "server.address").and_then(|v| v["stringValue"].as_str()),
+        Some("api.example.test")
+    );
+    assert_eq!(
+        find_otlp_attr(&spans[3], "url.path").and_then(|v| v["stringValue"].as_str()),
+        Some("/v1/items")
+    );
+    assert_eq!(spans[3]["startTimeUnixNano"], "4000000000");
+    assert_eq!(spans[3]["endTimeUnixNano"], "4000000000");
+    let verdict_reasons = &spans[3]["events"][0]["attributes"][1]["value"]["arrayValue"]["values"];
+    assert_eq!(
+        verdict_reasons[0]["stringValue"],
+        "header Authorization: [redacted]"
+    );
+    assert_eq!(
+        verdict_reasons[1]["stringValue"],
+        "upstream internal.test/a failed"
+    );
+
+    // Non-finite and overflowing durations clamp cleanly without panicking.
+    let edge_exchanges = super::pair_exchanges(vec![
+        WireEvent::Request {
+            seq: 0,
+            t: 100,
+            id: 1,
+            method: "GET".into(),
+            path: "/nan".into(),
+            headers: BTreeMap::new(),
+            raw_headers: None,
+            http_version: None,
+            body_base64: None,
+            body: None,
+            side: "upstream".into(),
+        },
+        WireEvent::Response {
+            seq: 1,
+            t: 101,
+            id: 1,
+            side: "upstream".into(),
+            status: 200,
+            headers: BTreeMap::new(),
+            raw_headers: None,
+            http_version: None,
+            body_base64: None,
+            body: None,
+            ms: f64::NAN,
+            streamed: false,
+        },
+        WireEvent::Request {
+            seq: 2,
+            t: 200,
+            id: 2,
+            method: "GET".into(),
+            path: "/huge".into(),
+            headers: BTreeMap::new(),
+            raw_headers: None,
+            http_version: None,
+            body_base64: None,
+            body: None,
+            side: "upstream".into(),
+        },
+        WireEvent::Response {
+            seq: 3,
+            t: 201,
+            id: 2,
+            side: "upstream".into(),
+            status: 200,
+            headers: BTreeMap::new(),
+            raw_headers: None,
+            http_version: None,
+            body_base64: None,
+            body: None,
+            ms: 1e30,
+            streamed: false,
+        },
+    ]);
+    let edge_json = super::otlp::render(&edge_exchanges, &BTreeMap::new(), None)?;
+    let edge_doc: Value = serde_json::from_str(&edge_json)?;
+    let edge_spans = edge_doc["resourceSpans"][0]["scopeSpans"][0]["spans"]
+        .as_array()
+        .ok_or("missing edge spans")?;
+    assert_eq!(edge_spans[0]["startTimeUnixNano"], "100000000");
+    assert_eq!(edge_spans[0]["endTimeUnixNano"], "100000000");
+    assert_eq!(edge_spans[1]["endTimeUnixNano"], u64::MAX.to_string());
+    Ok(())
+}
+
+#[test]
+fn otlp_export_isolates_concatenated_sessions_with_reused_exchange_ids() -> TestResult {
+    let dir = TempDir::new("otlp-multisession")?;
+    let log_path = dir.0.join("concat.jsonl");
+
+    let events = vec![
+        // Session 0: exchange id = 1 is an Anthropic SSE stream.
+        WireEvent::Request {
+            seq: 0,
+            t: 1_000,
+            id: 1,
+            method: "POST".into(),
+            path: "/v1/messages".into(),
+            headers: BTreeMap::from([
+                ("Host".into(), "api.anthropic.com".into()),
+                ("Content-Type".into(), "application/json".into()),
+            ]),
+            raw_headers: None,
+            http_version: None,
+            body_base64: None,
+            body: Some(r#"{"model":"claude-sonnet-4-5","stream":true}"#.into()),
+            side: "upstream".into(),
+        },
+        // Interim 100 Continue must not consume the pending request in CaptureReplayer.
+        WireEvent::Response {
+            seq: 1,
+            t: 1_005,
+            id: 1,
+            side: "upstream".into(),
+            status: 100,
+            headers: BTreeMap::new(),
+            raw_headers: None,
+            http_version: None,
+            body_base64: None,
+            body: None,
+            ms: 5.0,
+            streamed: false,
+        },
+        WireEvent::Response {
+            seq: 2,
+            t: 1_100,
+            id: 1,
+            side: "upstream".into(),
+            status: 200,
+            headers: BTreeMap::from([("Content-Type".into(), "text/event-stream".into())]),
+            raw_headers: None,
+            http_version: None,
+            body_base64: None,
+            body: None,
+            ms: 100.0,
+            streamed: true,
+        },
+        WireEvent::Note {
+            seq: 3,
+            t: 1_035,
+            text: "sse[1] event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_s0\",\"model\":\"claude-sonnet-4-5\",\"usage\":{\"input_tokens\":10}}}\n\n".into(),
+        },
+        // Session 1 (seq resets to 0): reuses exchange id = 1 for an unrelated health check.
+        WireEvent::Request {
+            seq: 0,
+            t: 5_000,
+            id: 1,
+            method: "GET".into(),
+            path: "/v1/health".into(),
+            headers: BTreeMap::from([("host".into(), "app.example.test".into())]),
+            raw_headers: None,
+            http_version: None,
+            body_base64: None,
+            body: None,
+            side: "upstream".into(),
+        },
+        WireEvent::Response {
+            seq: 1,
+            t: 5_004,
+            id: 1,
+            side: "upstream".into(),
+            status: 200,
+            headers: BTreeMap::new(),
+            raw_headers: None,
+            http_version: None,
+            body_base64: None,
+            body: Some("ok".into()),
+            ms: 4.0,
+            streamed: false,
+        },
+    ];
+    write_events(&log_path, &events)?;
+
+    let rendered = export_capture(&ExportOptions {
+        log_path: log_path.to_string_lossy().into_owned(),
+        format: ExportFormat::Otlp,
+        out_path: None,
+        filter: None,
+    })?;
+    let doc: Value = serde_json::from_str(&rendered)?;
+    let spans = doc["resourceSpans"][0]["scopeSpans"][0]["spans"]
+        .as_array()
+        .ok_or("missing multi-session spans")?;
+    assert_eq!(spans.len(), 2);
+
+    // Session 0 gets Anthropic attributes + deterministic ttfe_ms (1035 - 1000 = 35).
+    assert_eq!(
+        find_otlp_attr(&spans[0], "gen_ai.system").and_then(|v| v["stringValue"].as_str()),
+        Some("anthropic")
+    );
+    assert_eq!(
+        find_otlp_attr(&spans[0], "wiretap.stream.ttfe_ms").and_then(|v| v["intValue"].as_str()),
+        Some("35")
+    );
+
+    // Session 1 must NOT inherit Session 0's stream summary or share traceId/spanId.
+    assert!(find_otlp_attr(&spans[1], "gen_ai.system").is_none());
+    assert!(find_otlp_attr(&spans[1], "wiretap.stream.ttfe_ms").is_none());
+    assert_ne!(spans[0]["spanId"], spans[1]["spanId"]);
+    assert_ne!(spans[0]["traceId"], spans[1]["traceId"]);
+    Ok(())
+}
+
+#[test]
+fn mermaid_svg_export_renders_redacted_standalone_svg_with_fallback_parity() -> TestResult {
+    let dir = TempDir::new("mermaid-svg")?;
+    let log_path = dir.0.join("capture.jsonl");
+    let out_path = dir.0.join("diagram.svg");
+    let mut events = sample_events();
+    events.push(WireEvent::Request {
+        seq: 4,
+        t: 3_000,
+        id: 3,
+        method: "GET".into(),
+        path: concat!(
+            "HTTPS://user:secret-userinfo",
+            "@",
+            "peer.example.test/v1/check?token=query-leak#frag"
+        )
+        .into(),
+        headers: BTreeMap::from([("authorization".into(), "Bearer header-leak".into())]),
+        raw_headers: None,
+        http_version: Some("HTTP/2.0".into()),
+        body_base64: None,
+        body: Some("raw-body-secret-marker".into()),
+        side: "upstream".into(),
+    });
+    events.push(WireEvent::Response {
+        seq: 5,
+        t: 3_020,
+        id: 3,
+        side: "upstream".into(),
+        status: 200,
+        headers: BTreeMap::new(),
+        raw_headers: None,
+        http_version: Some("HTTP/2.0".into()),
+        body_base64: None,
+        body: Some("raw-resp-secret-marker".into()),
+        ms: 20.0,
+        streamed: false,
+    });
+    write_events(&log_path, &events)?;
+
+    assert_eq!(
+        ExportFormat::parse("mermaid-svg")?,
+        ExportFormat::MermaidSvg
+    );
+
+    let svg = export_capture(&ExportOptions {
+        log_path: log_path.to_string_lossy().into_owned(),
+        format: ExportFormat::MermaidSvg,
+        out_path: Some(out_path.to_string_lossy().into_owned()),
+        filter: None,
+    })?;
+    assert!(svg.contains("<svg"), "missing <svg root: {svg}");
+    assert!(svg.contains("</svg>"), "missing </svg> close: {svg}");
+    assert!(!svg.contains("<script"), "SVG must not contain scripts");
+    assert!(svg.contains("api.example.test"), "missing endpoint host");
+    assert!(svg.contains("peer.example.test"), "missing peer host");
+    // Verify request labels actually rendered (not truncated by Mermaid `#` comments).
+    assert!(
+        svg.contains("/v1/items") && svg.contains("/v1/health") && svg.contains("/v1/check"),
+        "request paths missing from rendered SVG: {svg}"
+    );
+    assert!(
+        svg.contains("POST") && svg.contains("GET"),
+        "HTTP methods missing from SVG"
+    );
+    for secret in [
+        "super-secret-token",
+        "secret-userinfo",
+        "query-leak",
+        "header-leak",
+        "raw-body-secret-marker",
+        "raw-resp-secret-marker",
+        "o'reilly",
+    ] {
+        assert!(!svg.contains(secret), "mermaid-svg leaked {secret}");
+    }
+    assert!(out_path.is_file());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&out_path)?.permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "exported SVG must have 0600 permissions");
+    }
+
+    // Exercise the pure-Rust fallback SVG renderer directly even when scene-export is active.
+    let exchanges = super::pair_exchanges(events);
+    let (participants, rows) =
+        super::mermaid::collect_sequence_rows(&exchanges, &BTreeMap::new(), None, 64);
+    let fallback_svg = super::mermaid::render_fallback_svg(&participants, &rows);
+    assert!(fallback_svg.starts_with("<svg "));
+    assert!(fallback_svg.contains("api.example.test"));
+    assert!(fallback_svg.contains("503"));
+    assert!(!fallback_svg.contains("query-leak"));
+
+    // Filter narrows exported exchanges.
+    let filtered_svg = export_capture(&ExportOptions {
+        log_path: log_path.to_string_lossy().into_owned(),
+        format: ExportFormat::MermaidSvg,
+        out_path: None,
+        filter: Some(FilterExpr::parse_strict("status>=500")?),
+    })?;
+    assert!(filtered_svg.contains("503"));
+    assert!(!filtered_svg.contains("peer.example.test"));
+
+    // Adversarial Mermaid directive injection & uppercase-scheme gRPC userinfo redaction.
+    let adv_path = dir.0.join("adversarial.jsonl");
+    let adv_events = vec![
+        WireEvent::Request {
+            seq: 0,
+            t: 1_000,
+            id: 1,
+            method: "POST".into(),
+            path: "/v1/%%{wrap}%%/%%{unclosed !\u{2028}-->end#bad;semi".into(),
+            headers: BTreeMap::from([("host".into(), "first.example.test".into())]),
+            raw_headers: None,
+            http_version: None,
+            body_base64: None,
+            body: None,
+            side: "upstream".into(),
+        },
+        WireEvent::Response {
+            seq: 1,
+            t: 1_010,
+            id: 1,
+            side: "upstream".into(),
+            status: 200,
+            headers: BTreeMap::new(),
+            raw_headers: None,
+            http_version: None,
+            body_base64: None,
+            body: None,
+            ms: 10.0,
+            streamed: false,
+        },
+        WireEvent::Request {
+            seq: 2,
+            t: 2_000,
+            id: 2,
+            method: "POST".into(),
+            path: concat!(
+                "HTTPS://grpcuser:grpc-secret-pass",
+                "@",
+                "rpc.example.test/acme.Users/GetUser?token=grpc-query-leak"
+            )
+            .into(),
+            headers: BTreeMap::from([("content-type".into(), "application/grpc+proto".into())]),
+            raw_headers: None,
+            http_version: Some("HTTP/2.0".into()),
+            body_base64: None,
+            body: None,
+            side: "upstream".into(),
+        },
+        WireEvent::Response {
+            seq: 3,
+            t: 2_015,
+            id: 2,
+            side: "upstream".into(),
+            status: 200,
+            headers: BTreeMap::from([
+                ("content-type".into(), "application/grpc+proto".into()),
+                ("grpc-status".into(), "0".into()),
+            ]),
+            raw_headers: None,
+            http_version: Some("HTTP/2.0".into()),
+            body_base64: None,
+            body: None,
+            ms: 15.0,
+            streamed: false,
+        },
+    ];
+    write_events(&adv_path, &adv_events)?;
+
+    let adv_svg = export_capture(&ExportOptions {
+        log_path: adv_path.to_string_lossy().into_owned(),
+        format: ExportFormat::MermaidSvg,
+        out_path: None,
+        filter: None,
+    })?;
+    assert!(
+        adv_svg.contains("acme.Users/GetUser"),
+        "trailing exchange after %%{{ injection must still render: {adv_svg}"
+    );
+    assert!(!adv_svg.contains("grpc-secret-pass"));
+    assert!(!adv_svg.contains("grpcuser"));
+    assert!(!adv_svg.contains("grpc-query-leak"));
+
+    let adv_pdf = super::export_capture_bytes(&ExportOptions {
+        log_path: adv_path.to_string_lossy().into_owned(),
+        format: ExportFormat::Pdf,
+        out_path: None,
+        filter: None,
+    })?;
+    let adv_pdf_text = String::from_utf8_lossy(&adv_pdf);
+    assert!(adv_pdf_text.contains("acme.Users/GetUser"));
+    assert!(!adv_pdf_text.contains("grpc-secret-pass"));
+    assert!(!adv_pdf_text.contains("grpcuser"));
+    assert!(!adv_pdf_text.contains("grpc-query-leak"));
+    Ok(())
+}
+
+#[test]
+fn pdf_export_builds_valid_multipage_redacted_report_with_exact_xref() -> TestResult {
+    let dir = TempDir::new("pdf-report")?;
+    let log_path = dir.0.join("many.jsonl");
+    let out_path = dir.0.join("report.pdf");
+
+    let mut events = Vec::with_capacity(44);
+    for idx in 0..22u64 {
+        let id = idx + 1;
+        events.push(WireEvent::Request {
+            seq: idx * 2,
+            t: 1_000 + idx * 50,
+            id,
+            method: "POST".into(),
+            path: format!("/v1/op/{id}?api_key=pdf-query-secret-{id}#frag"),
+            headers: BTreeMap::from([
+                ("host".into(), "api.example.test".into()),
+                ("authorization".into(), "Bearer pdf-header-secret".into()),
+            ]),
+            raw_headers: None,
+            http_version: Some("HTTP/1.1".into()),
+            body_base64: None,
+            body: Some(format!("pdf-body-secret-{id}")),
+            side: "upstream".into(),
+        });
+        events.push(WireEvent::Response {
+            seq: idx * 2 + 1,
+            t: 1_020 + idx * 50,
+            id,
+            side: "upstream".into(),
+            status: if idx == 5 { 502 } else { 200 },
+            headers: BTreeMap::new(),
+            raw_headers: None,
+            http_version: Some("HTTP/1.1".into()),
+            body_base64: None,
+            body: Some("pdf-resp-secret".into()),
+            ms: 10.0 + (idx as f64) * 3.5,
+            streamed: false,
+        });
+    }
+    write_events(&log_path, &events)?;
+
+    assert_eq!(ExportFormat::parse("pdf")?, ExportFormat::Pdf);
+    assert!(ExportFormat::Pdf.is_binary());
+
+    // String API rejects binary PDF explicitly.
+    let err = export_capture(&ExportOptions {
+        log_path: log_path.to_string_lossy().into_owned(),
+        format: ExportFormat::Pdf,
+        out_path: None,
+        filter: None,
+    })
+    .err()
+    .ok_or("expected export_capture to reject binary PDF")?;
+    assert!(err.contains("binary"), "{err}");
+
+    let bytes = super::export_capture_bytes(&ExportOptions {
+        log_path: log_path.to_string_lossy().into_owned(),
+        format: ExportFormat::Pdf,
+        out_path: Some(out_path.to_string_lossy().into_owned()),
+        filter: None,
+    })?;
+    assert!(bytes.starts_with(b"%PDF-1.4\n"));
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(text.contains("/Type /Catalog"));
+    assert!(
+        text.contains("/Count 2 "),
+        "expected 2 pages for 22 rows: {text}"
+    );
+    assert!(text.contains("Genesis Wiretap - Protocol Incident Report"));
+    assert!(
+        text.contains("#1)") && text.contains("#22)"),
+        "all 22 exchanges must appear across pages"
+    );
+    assert!(text.ends_with("%%EOF\n"));
+
+    // Verify startxref points directly to "xref\n" and every xref object offset points to "<n> 0 obj".
+    let startxref_marker = "startxref\n";
+    let sx_pos = text.rfind(startxref_marker).ok_or("missing startxref")?;
+    let sx_val: usize = text[sx_pos + startxref_marker.len()..]
+        .lines()
+        .next()
+        .ok_or("missing xref offset value")?
+        .trim()
+        .parse()?;
+    assert!(
+        bytes
+            .get(sx_val..)
+            .is_some_and(|s| s.starts_with(b"xref\n")),
+        "startxref offset {sx_val} did not point to xref"
+    );
+    let xref_block = &text[sx_val..sx_pos];
+    let mut obj_num = 1usize;
+    for line in xref_block.lines().skip(3) {
+        if line.starts_with("trailer") {
+            break;
+        }
+        if line.ends_with(" n ") || line.ends_with(" n") {
+            let off: usize = line
+                .split_whitespace()
+                .next()
+                .ok_or("missing xref offset")?
+                .parse()?;
+            let expected = format!("{obj_num} 0 obj\n");
+            assert!(
+                bytes
+                    .get(off..)
+                    .is_some_and(|slice| slice.starts_with(expected.as_bytes())),
+                "object {obj_num} offset {off} mismatch"
+            );
+            obj_num += 1;
+        }
+    }
+    assert_eq!(
+        obj_num, 11,
+        "expected 6 base + 2*2 page objects = 10 objects"
+    );
+
+    // Privacy: zero secrets leaked.
+    for secret in [
+        "pdf-query-secret-1",
+        "pdf-header-secret",
+        "pdf-body-secret-1",
+        "pdf-resp-secret",
+    ] {
+        assert!(!text.contains(secret), "PDF leaked {secret}");
+    }
+    assert!(out_path.is_file());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&out_path)?.permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "exported PDF must have 0600 permissions");
+    }
+
+    // Filtered PDF must exclude LLM stream counts/tokens from filtered-out exchanges.
+    let llm_log = dir.0.join("llm-filter.jsonl");
+    let llm_events = vec![
+        WireEvent::Request {
+            seq: 0,
+            t: 1_000,
+            id: 1,
+            method: "POST".into(),
+            path: "/v1/messages".into(),
+            headers: BTreeMap::from([
+                ("host".into(), "api.anthropic.com".into()),
+                ("content-type".into(), "application/json".into()),
+            ]),
+            raw_headers: None,
+            http_version: None,
+            body_base64: None,
+            body: Some(r#"{"model":"claude-sonnet-4-5","stream":true}"#.into()),
+            side: "upstream".into(),
+        },
+        WireEvent::Response {
+            seq: 1,
+            t: 1_050,
+            id: 1,
+            side: "upstream".into(),
+            status: 200,
+            headers: BTreeMap::from([("content-type".into(), "text/event-stream".into())]),
+            raw_headers: None,
+            http_version: None,
+            body_base64: None,
+            body: None,
+            ms: 50.0,
+            streamed: true,
+        },
+        WireEvent::Note {
+            seq: 2,
+            t: 1_020,
+            text: "sse[1] event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m1\",\"model\":\"claude-sonnet-4-5\",\"usage\":{\"input_tokens\":77}}}\n\n".into(),
+        },
+        WireEvent::Note {
+            seq: 3,
+            t: 1_045,
+            text: "sse[1] event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":33}}\n\n".into(),
+        },
+    ];
+    write_events(&llm_log, &llm_events)?;
+    let filtered_pdf = super::export_capture_bytes(&ExportOptions {
+        log_path: llm_log.to_string_lossy().into_owned(),
+        format: ExportFormat::Pdf,
+        out_path: None,
+        filter: Some(FilterExpr::parse_strict("status>=500")?),
+    })?;
+    let filtered_pdf_text = String::from_utf8_lossy(&filtered_pdf);
+    assert!(
+        filtered_pdf_text.contains("Exchanges: 0") && filtered_pdf_text.contains("LLM streams: 0"),
+        "filtered-out LLM stream leaked into PDF summary: {filtered_pdf_text}"
+    );
+    assert!(
+        filtered_pdf_text.contains("LLM tokens: in=0 out=0"),
+        "filtered-out LLM tokens leaked into PDF summary: {filtered_pdf_text}"
+    );
+    Ok(())
+}

@@ -78,9 +78,12 @@ fn validate_path(path: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn substitute_with(text: &str, lookup: impl Fn(&str) -> Option<String>) -> String {
+fn substitute_with<'a>(
+    text: &'a str,
+    lookup: impl Fn(&str) -> Option<String>,
+) -> std::borrow::Cow<'a, str> {
     if !text.contains("{{") {
-        return text.to_string();
+        return std::borrow::Cow::Borrowed(text);
     }
     const MAX_SUBSTITUTIONS: usize = MAX_REQUEST_BYTES;
     let mut out = String::with_capacity(text.len());
@@ -88,13 +91,13 @@ fn substitute_with(text: &str, lookup: impl Fn(&str) -> Option<String>) -> Strin
     for _ in 0..MAX_SUBSTITUTIONS {
         let Some(open) = rest.find("{{") else {
             out.push_str(rest);
-            return out;
+            return std::borrow::Cow::Owned(out);
         };
         out.push_str(&rest[..open]);
         let after_open = &rest[open + 2..];
         let Some(close) = after_open.find("}}") else {
             out.push_str(&rest[open..]);
-            return out;
+            return std::borrow::Cow::Owned(out);
         };
         let key = &after_open[..close];
         if let Some(value) = lookup(key) {
@@ -106,21 +109,21 @@ fn substitute_with(text: &str, lookup: impl Fn(&str) -> Option<String>) -> Strin
         }
     }
     out.push_str(rest);
-    out
+    std::borrow::Cow::Owned(out)
 }
 
 fn substitute(text: &str, vars: &BTreeMap<String, String>) -> String {
     if vars.is_empty() {
         return text.to_string();
     }
-    substitute_with(text, |key| vars.get(key).cloned())
+    substitute_with(text, |key| vars.get(key).cloned()).into_owned()
 }
 
 fn substitute_value_text(text: &str, vars: &BTreeMap<String, Value>) -> String {
     if vars.is_empty() {
         return text.to_string();
     }
-    substitute_with(text, |key| vars.get(key).map(value_to_var))
+    substitute_with(text, |key| vars.get(key).map(value_to_var)).into_owned()
 }
 
 fn substitute_json(body: &Value, vars: &BTreeMap<String, Value>) -> Value {
@@ -190,7 +193,7 @@ pub async fn run(target: &str, script_path: &str) -> Result<Value, String> {
         .map_err(|error| format!("build HTTP client: {error}"))?;
     let mut vars: BTreeMap<String, Value> = BTreeMap::new();
     let mut text_vars: BTreeMap<String, String> = BTreeMap::new();
-    let mut steps_report = Vec::new();
+    let mut steps_report = Vec::with_capacity(16);
     let mut passed = 0u32;
     let mut total = 0u32;
 

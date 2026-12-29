@@ -4,6 +4,98 @@ use super::*;
 
 type TlsPaths = Option<(std::path::PathBuf, std::path::PathBuf)>;
 
+/// Removes an ephemeral private CA directory when an `intercept`, `exec`, or
+/// `shell` session ends.
+pub(super) struct TempDirGuard {
+    path: Option<std::path::PathBuf>,
+}
+
+impl TempDirGuard {
+    pub(super) fn create_ephemeral() -> Result<Self, String> {
+        let mut suffix = [0u8; 8];
+        getrandom::fill(&mut suffix)
+            .map_err(|error| format!("generate ephemeral CA directory name: {error}"))?;
+        let dir = std::env::temp_dir().join(format!(
+            "wiretap-ca-{}-{:016x}",
+            std::process::id(),
+            u64::from_le_bytes(suffix)
+        ));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            std::fs::DirBuilder::new()
+                .mode(0o700)
+                .create(&dir)
+                .map_err(|error| format!("create ephemeral CA dir {}: {error}", dir.display()))?;
+        }
+        #[cfg(not(unix))]
+        {
+            std::fs::create_dir(&dir)
+                .map_err(|error| format!("create ephemeral CA dir {}: {error}", dir.display()))?;
+        }
+        Ok(Self { path: Some(dir) })
+    }
+
+    pub(super) fn none() -> Self {
+        Self { path: None }
+    }
+
+    pub(super) fn path(&self) -> Option<&std::path::Path> {
+        self.path.as_deref()
+    }
+}
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        if let Some(path) = self.path.take()
+            && let Err(error) = std::fs::remove_dir_all(&path)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            eprintln!(
+                "genesis-wiretap: remove ephemeral CA dir {}: {error}",
+                path.display()
+            );
+        }
+    }
+}
+
+/// Format an environment map as POSIX-safe `export KEY='VALUE'` lines.
+pub(super) fn format_shell_exports(env: &BTreeMap<String, String>) -> Result<String, String> {
+    let mut out = String::with_capacity(env.len().saturating_mul(48));
+    for (key, value) in env {
+        let mut bytes = key.bytes();
+        let valid_first = bytes
+            .next()
+            .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_');
+        let valid_rest = bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_');
+        if !valid_first || !valid_rest {
+            return Err(format!("invalid shell export variable name {key:?}"));
+        }
+        if value.bytes().any(|b| b < 0x20 || b == 0x7f) {
+            return Err(format!(
+                "refusing shell export for {key}: value contains control characters"
+            ));
+        }
+        let escaped = value.replace('\'', "'\\''");
+        out.push_str("export ");
+        out.push_str(key);
+        out.push_str("='");
+        out.push_str(&escaped);
+        out.push_str("'\n");
+    }
+    Ok(out)
+}
+
+pub(super) fn validate_trust_env_format(flags: &Flags) -> Result<&'static str, String> {
+    match flags.get("format") {
+        None | Some("json") => Ok("json"),
+        Some("shell") => Ok("shell"),
+        Some(other) => Err(format!(
+            "unsupported trust-env --format {other:?}: expected json | shell"
+        )),
+    }
+}
+
 pub(super) const DEFAULT_NO_PROXY: &str = "localhost,127.0.0.1,::1";
 
 pub(super) fn load_rules_flag(
@@ -31,12 +123,32 @@ pub(super) fn intercept_config(
     flags: &Flags,
 ) -> Result<genesis_wiretap::intercept::InterceptConfig, String> {
     let options = intercept_options(flags)?;
-    let rules = load_rules_flag(flags)?;
+    validate_stream_tap_flags(flags)?;
+    let rules = load_rules_for_flags(flags)?;
     Ok(genesis_wiretap::intercept::InterceptConfig {
         allow_plain_http: options.allow_plain_http,
         allow_http2: !flags.has("no-http2"),
         rules,
+        stream_tap: None,
     })
+}
+
+pub(super) fn combine_shutdown_extras(
+    results: impl IntoIterator<Item = Result<(), String>>,
+) -> Option<Result<(), String>> {
+    let mut combined: Option<String> = None;
+    for result in results {
+        if let Err(error) = result {
+            match &mut combined {
+                Some(existing) => {
+                    existing.push_str("; ");
+                    existing.push_str(&error);
+                }
+                None => combined = Some(error),
+            }
+        }
+    }
+    combined.map(Err)
 }
 
 pub(super) fn finish_shutdown(
@@ -69,24 +181,30 @@ struct ProxyLaunch {
     flags: Flags,
     upstream: String,
     log: Arc<WireLog>,
+    stream_tap: Option<Arc<genesis_wiretap::provider_streams::StreamTapSink>>,
     state: Option<ProxyState>,
 }
 
 struct ProxyReady {
     app: axum::Router,
     log: Arc<WireLog>,
+    stream_tap: Option<Arc<genesis_wiretap::provider_streams::StreamTapSink>>,
 }
 
 impl ProxyLaunch {
-    fn prepare(flags: Flags) -> Result<Self, String> {
+    fn prepare(mut flags: Flags) -> Result<Self, String> {
         let upstream = flags.require("upstream")?.to_string();
         let ip = host_ip(&flags)?;
         // Refuse an open address without lease + TLS before binding or creating logs.
         let _ = console_lease(ip)?;
         let _ = genesis_wiretap::proxy::require_off_loopback_tls(ip)?;
+        apply_connector_defaults(&mut flags)?;
+        validate_stream_tap_flags(&flags)?;
+        distinct_outputs(&flags, None)?;
         let log_path = flags.get("log").map(str::to_string);
         let log = Arc::new(WireLog::new(log_path.as_deref()).map_err(|e| e.to_string())?);
-        let mut state = ProxyState::new(upstream.clone(), Arc::clone(&log), log_path)?;
+        let mut state = ProxyState::new(upstream.clone(), Arc::clone(&log), log_path)?
+            .with_sanitizer(default_http_sanitizer());
         if let Some(limit) = flags.get("max-body-bytes") {
             let limit = limit.parse().map_err(|error| {
                 format!("--max-body-bytes must be a whole number, got {limit:?}: {error}")
@@ -96,13 +214,19 @@ impl ProxyLaunch {
         if let Some(assets) = console_assets_for(&flags)? {
             state = state.with_console_assets(assets);
         }
-        if let Some(rules) = load_rules_flag(&flags)? {
+        if let Some(rules) = load_rules_for_flags(&flags)? {
             state = state.with_rules(rules);
+        }
+        let stream_tap = open_stream_tap_from_flags(&flags)?;
+        distinct_outputs(&flags, None)?;
+        if let Some(tap) = &stream_tap {
+            state = state.with_stream_tap(Arc::clone(tap));
         }
         Ok(Self {
             flags,
             upstream,
             log,
+            stream_tap,
             state: Some(state),
         })
     }
@@ -128,12 +252,16 @@ impl ProxyLaunch {
             self.upstream
         );
         println!("  live console: {scheme}://{bound}/__wiretap/");
+        if let Some(path) = self.flags.get("stream-log") {
+            println!("  stream tap log: {path}");
+        }
         if self.flags.has("open") {
             open_in_browser(&format!("{scheme}://{bound}/__wiretap/"));
         }
         Ok(ProxyReady {
             app: router(state),
             log: self.log,
+            stream_tap: self.stream_tap,
         })
     }
 }
@@ -143,6 +271,7 @@ pub(super) async fn run_proxy(flags: Flags) -> Result<(), String> {
     let (listener, bound) = bind_flags(&launch.flags).await?;
     let tls = genesis_wiretap::proxy::load_tls_config(launch.prepare_tls(bound)?).await?;
     let ready = launch.finish_setup(bound, tls.is_some())?;
+    let _status_guard = ProgramStatusGuard::working(&format!("proxy :{port}", port = bound.port()));
     let served = genesis_wiretap::proxy::serve_listener_with_shutdown(
         listener,
         ready.app,
@@ -150,7 +279,11 @@ pub(super) async fn run_proxy(flags: Flags) -> Result<(), String> {
         shutdown_signal(),
     )
     .await;
-    finish_shutdown(served, &ready.log, None)
+    let flush_stream = ready.stream_tap.as_deref().map(|tap| {
+        tap.flush_barrier()
+            .map_err(|error| format!("flush stream tap log: {error}"))
+    });
+    finish_shutdown(served, &ready.log, flush_stream)
 }
 
 /// The `<ca-dir>/ca-cert.pem` path shared by `intercept` (writes it) and
@@ -159,30 +292,43 @@ pub(super) fn ca_cert_path(ca_dir: &str) -> std::path::PathBuf {
     std::path::Path::new(ca_dir).join("ca-cert.pem")
 }
 
+/// Build the ordered proxy + CA trust environment variable map.
+pub(super) fn trust_env_map(
+    ca_pem_path: &str,
+    proxy_url: &str,
+    no_proxy: &str,
+) -> BTreeMap<String, String> {
+    let mut env = BTreeMap::new();
+    for key in [
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "all_proxy",
+    ] {
+        env.insert(key.to_string(), proxy_url.to_string());
+    }
+    env.insert("NO_PROXY".to_string(), no_proxy.to_string());
+    env.insert("no_proxy".to_string(), no_proxy.to_string());
+    for key in genesis_wiretap::tls_ca::CA_ENV_VARS {
+        env.insert(key.to_string(), ca_pem_path.to_string());
+    }
+    env
+}
+
 /// The zero-config trust contract a spawner injects into a harness.
 pub(super) fn trust_env_contract(
     ca_pem_path: &str,
     proxy_url: &str,
     no_proxy: &str,
 ) -> serde_json::Value {
+    let env = trust_env_map(ca_pem_path, proxy_url, no_proxy);
     serde_json::json!({
         "ca_pem_path": ca_pem_path,
         "proxy_url": proxy_url,
-        "env": {
-            "HTTPS_PROXY": proxy_url,
-            "HTTP_PROXY": proxy_url,
-            "ALL_PROXY": proxy_url,
-            "https_proxy": proxy_url,
-            "http_proxy": proxy_url,
-            "all_proxy": proxy_url,
-            "NO_PROXY": no_proxy,
-            "no_proxy": no_proxy,
-            "NODE_EXTRA_CA_CERTS": ca_pem_path,
-            "SSL_CERT_FILE": ca_pem_path,
-            "REQUESTS_CA_BUNDLE": ca_pem_path,
-            "CURL_CA_BUNDLE": ca_pem_path
-        },
-        "note": "Session CA (public cert only). Set env on the spawned harness; do not add to system trust. The CA private key stays in the intercept process and never touches disk. Bodies are captured in full and may contain secrets — protect the log. Pinned clients cannot be intercepted; capture those at the stdio/MCP boundary."
+        "env": env,
+        "note": "Session CA (public cert only). Set env on the spawned harness; do not add to system trust. The CA private key stays in the intercept process and never touches disk. Bodies are captured in full and may contain secrets — protect the log. Pinned clients cannot be intercepted; capture those at the stdio/MCP boundary. On macOS, stock /usr/bin/curl may ignore CURL_CA_BUNDLE; pass --cacert \"$SSL_CERT_FILE\" or use Homebrew curl."
     })
 }
 
@@ -191,6 +337,8 @@ pub(super) fn trust_env_contract(
 /// CA (that would not match the intercept listener's leaves).
 /// See docs/TLS-INTERCEPT-DESIGN-2026-08-19.md.
 pub(super) async fn run_trust_env(flags: Flags) -> Result<(), String> {
+    let format = validate_trust_env_format(&flags)?;
+    validate_stream_tap_flags(&flags)?;
     let ca_dir = flags.require("ca-dir")?.to_string();
     let cert_path = ca_cert_path(&ca_dir);
     if !cert_path
@@ -205,8 +353,62 @@ pub(super) async fn run_trust_env(flags: Flags) -> Result<(), String> {
     let port = flags.get("proxy-port").unwrap_or("0");
     let proxy_url = format!("http://127.0.0.1:{port}");
     let no_proxy = flags.get("no-proxy").unwrap_or(DEFAULT_NO_PROXY);
-    let contract = trust_env_contract(&cert_path.to_string_lossy(), &proxy_url, no_proxy);
-    println!("{contract}");
+    if let Some(harness_raw) = flags.get("harness") {
+        let harness = genesis_wiretap::provider_streams::HarnessTarget::parse(harness_raw)?;
+        let providers = match flags.get("providers") {
+            Some(raw) => genesis_wiretap::provider_streams::ProviderFilter::parse_csv(raw)?.list(),
+            None => Vec::new(),
+        };
+        let pre_router_proxy_url = match flags.get("router-proxy-port") {
+            Some(raw) => {
+                let rport = raw
+                    .parse::<u16>()
+                    .map_err(|error| format!("invalid --router-proxy-port {raw:?}: {error}"))?;
+                if rport == 0 {
+                    return Err(
+                        "invalid --router-proxy-port \"0\": port must be 1..=65535".to_string()
+                    );
+                }
+                Some(format!("http://127.0.0.1:{rport}"))
+            }
+            None => None,
+        };
+        let upstream_router_url = flags
+            .get("router-url")
+            .map(genesis_wiretap::provider_streams::validate_proxy_endpoint)
+            .transpose()?;
+        let contract = genesis_wiretap::provider_streams::build_harness_env_contract(
+            &genesis_wiretap::provider_streams::HarnessEnvSpec {
+                harness,
+                intercept_proxy_url: proxy_url,
+                ca_pem_path: cert_path.to_string_lossy().into_owned(),
+                no_proxy: no_proxy.to_string(),
+                pre_router_proxy_url,
+                upstream_router_url,
+                providers,
+            },
+        );
+        if format == "shell" {
+            write_stdout(&format_shell_exports(&contract.env)?)?;
+        } else {
+            let rendered = serde_json::to_string_pretty(&contract).map_err(|e| e.to_string())?;
+            println!("{rendered}");
+        }
+        return Ok(());
+    }
+    if flags.has("router-url") || flags.has("router-proxy-port") || flags.has("providers") {
+        return Err(
+            "--router-url, --router-proxy-port, and --providers require --harness <opencode|genesis-agent|claude>"
+                .to_string(),
+        );
+    }
+    if format == "shell" {
+        let env = trust_env_map(&cert_path.to_string_lossy(), &proxy_url, no_proxy);
+        write_stdout(&format_shell_exports(&env)?)?;
+    } else {
+        let contract = trust_env_contract(&cert_path.to_string_lossy(), &proxy_url, no_proxy);
+        println!("{contract}");
+    }
     Ok(())
 }
 
@@ -216,11 +418,12 @@ pub(super) fn distinct_outputs(
     cert: Option<&std::path::Path>,
 ) -> Result<(), String> {
     use std::path::Path;
-    let mut paths = Vec::with_capacity(3);
+    let mut paths = Vec::with_capacity(4);
     for path in [
         flags.get("log").map(Path::new),
         cert,
         flags.get("lossless").map(Path::new),
+        flags.get("stream-log").map(Path::new),
     ]
     .into_iter()
     .flatten()
@@ -249,7 +452,10 @@ pub(super) fn distinct_outputs(
                     .zip(full.file_name())
                     .is_some_and(|(a, b)| a.eq_ignore_ascii_case(b))
         }) {
-            return Err("--log, --lossless and the CA certificate require distinct files".into());
+            return Err(
+                "--log, --lossless, --stream-log and the CA certificate require distinct files"
+                    .into(),
+            );
         }
         paths.push(full);
     }
@@ -268,21 +474,28 @@ pub(super) fn write_public_cert(path: &std::path::Path, pem: &str) -> std::io::R
     genesis_wiretap::atomic_io::replace(path, pem.as_bytes())
 }
 
-struct InterceptLaunch {
+pub(super) struct InterceptLaunch {
     flags: Flags,
-    cert: Option<std::path::PathBuf>,
+    ephemeral_ca: TempDirGuard,
+    pub(super) ca_dir: std::path::PathBuf,
+    cert: std::path::PathBuf,
     config: genesis_wiretap::intercept::InterceptConfig,
 }
 
 struct InterceptReady {
+    _ephemeral_ca: TempDirGuard,
     log: Arc<WireLog>,
     ca: Arc<genesis_wiretap::tls_ca::SessionCa>,
     lossless: Option<Arc<genesis_wiretap::capture::LosslessLog>>,
+    stream_tap: Option<Arc<genesis_wiretap::provider_streams::StreamTapSink>>,
     config: genesis_wiretap::intercept::InterceptConfig,
 }
 
 impl InterceptLaunch {
-    fn prepare(flags: Flags) -> Result<Self, String> {
+    pub(super) fn prepare(mut flags: Flags) -> Result<Self, String> {
+        apply_connector_defaults(&mut flags)?;
+        validate_console_port_flag(&flags)?;
+        drop(console_assets_for(&flags)?);
         let config = intercept_config(&flags)?;
         genesis_wiretap::proxy::ensure_tls_provider()
             .map_err(|error| format!("intercept: {error}"))?;
@@ -296,13 +509,32 @@ impl InterceptLaunch {
             );
         }
         // Publish only the public CA, after all capture sinks and the listener are ready.
-        let cert = flags.get("ca-dir").map(ca_cert_path);
-        if let Some(dir) = flags.get("ca-dir") {
-            std::fs::create_dir_all(dir).map_err(|e| format!("--ca-dir {dir}: {e}"))?;
-        }
-        distinct_outputs(&flags, cert.as_deref())?;
+        // Auto-create a private ephemeral CA directory when --ca-dir is omitted so
+        // the printed trust-env command works immediately and cleans up on shutdown.
+        let (ephemeral_ca, ca_dir, cert) = match flags.get("ca-dir") {
+            Some(dir) => {
+                std::fs::create_dir_all(dir).map_err(|e| format!("--ca-dir {dir}: {e}"))?;
+                (
+                    TempDirGuard::none(),
+                    std::path::PathBuf::from(dir),
+                    ca_cert_path(dir),
+                )
+            }
+            None => {
+                let guard = TempDirGuard::create_ephemeral()?;
+                let dir = guard
+                    .path()
+                    .ok_or_else(|| "missing ephemeral CA directory".to_string())?
+                    .to_path_buf();
+                let cert = dir.join("ca-cert.pem");
+                (guard, dir, cert)
+            }
+        };
+        distinct_outputs(&flags, Some(&cert))?;
         Ok(Self {
             flags,
+            ephemeral_ca,
+            ca_dir,
             cert,
             config,
         })
@@ -314,7 +546,7 @@ impl InterceptLaunch {
         let ca = Arc::new(SessionCa::generate()?);
         let log = Arc::new(WireLog::new(self.flags.get("log")).map_err(|e| e.to_string())?);
         // Recheck after creation on filesystems with case-insensitive names.
-        distinct_outputs(&self.flags, self.cert.as_deref())?;
+        distinct_outputs(&self.flags, Some(&self.cert))?;
         // Optional lossless capture: full-fidelity headers, full bodies, SSE
         // frames as first-class events — the raw log the API Harness consumes.
         let lossless = if let Some(path) = self.flags.get("lossless") {
@@ -323,39 +555,42 @@ impl InterceptLaunch {
         } else {
             None
         };
-        distinct_outputs(&self.flags, self.cert.as_deref())?;
+        let stream_tap = open_stream_tap_from_flags(&self.flags)?;
+        distinct_outputs(&self.flags, Some(&self.cert))?;
+        let mut config = self.config;
+        config.stream_tap = stream_tap.clone();
         emit_label(&log, &self.flags, "intercept")?;
-        if let Some(path) = &self.cert {
-            write_public_cert(path, ca.ca_cert_pem())
-                .map_err(|e| format!("write CA cert {}: {e}", path.display()))?;
-        }
+        write_public_cert(&self.cert, ca.ca_cert_pem())
+            .map_err(|e| format!("write CA cert {}: {e}", self.cert.display()))?;
         println!("genesis-wiretap intercept (TLS MITM) on http://{bound}");
         if let Some(path) = self.flags.get("lossless") {
             println!("  lossless capture: {path}");
         }
-        match &self.cert {
-            Some(path) => {
-                let proxy_url = format!("http://{bound}");
-                println!("  shared session CA (public): {}", path.display());
-                println!("  trust contract for the spawner:");
-                println!(
-                    "{}",
-                    trust_env_contract(&path.to_string_lossy(), &proxy_url, DEFAULT_NO_PROXY)
-                );
-            }
-            None => {
-                println!("  pass --ca-dir <dir> to publish the CA the spawner trusts, or run:");
-                println!(
-                    "  genesis-wiretap trust-env --ca-dir <dir> --proxy-port {}",
-                    bound.port()
-                );
-            }
+        if let Some(path) = self.flags.get("stream-log") {
+            println!("  stream tap log: {path}");
         }
+        let proxy_url = format!("http://{bound}");
+        println!("  shared session CA (public): {}", self.cert.display());
+        let ca_dir_text = self.ca_dir.display().to_string();
+        if !ca_dir_text.bytes().any(|b| b < 0x20 || b == 0x7f) {
+            println!(
+                "  shell setup: eval \"$(genesis-wiretap trust-env --format shell --ca-dir '{}' --proxy-port {})\"",
+                ca_dir_text.replace('\'', "'\\''"),
+                bound.port()
+            );
+        }
+        println!("  trust contract for the spawner:");
+        println!(
+            "{}",
+            trust_env_contract(&self.cert.to_string_lossy(), &proxy_url, DEFAULT_NO_PROXY)
+        );
         Ok(InterceptReady {
+            _ephemeral_ca: self.ephemeral_ca,
             log,
             ca,
             lossless,
-            config: self.config,
+            stream_tap,
+            config,
         })
     }
 }
@@ -366,8 +601,14 @@ impl InterceptLaunch {
 /// sidecar lease/TLS gate.
 pub(super) async fn run_intercept(flags: Flags) -> Result<(), String> {
     let launch = InterceptLaunch::prepare(flags)?;
+    let console_flags_log = launch.flags.get("log").map(str::to_string);
+    let prepared_console = prepare_live_console(&launch.flags, false).await?;
     let (listener, bound) = bind_flags(&launch.flags).await?;
     let ready = launch.finish_setup(bound)?;
+    let live_console =
+        prepared_console.map(|console| console.start(Arc::clone(&ready.log), console_flags_log));
+    let _status_guard =
+        ProgramStatusGuard::working(&format!("intercept :{port}", port = bound.port()));
     let served = genesis_wiretap::intercept::serve_with_config_and_shutdown(
         listener,
         Arc::clone(&ready.log),
@@ -377,11 +618,24 @@ pub(super) async fn run_intercept(flags: Flags) -> Result<(), String> {
         shutdown_signal(),
     )
     .await;
-    let flush_lossless = ready.lossless.as_deref().map(|ll| {
-        ll.flush_barrier()
-            .map_err(|error| format!("flush lossless capture log: {error}"))
-    });
-    finish_shutdown(served, &ready.log, flush_lossless)
+    let mut extras = Vec::new();
+    if let Some(handle) = live_console {
+        let (stop, task) = handle.into_parts();
+        extras.push(shutdown_live_console(&ready.log, stop, task).await);
+    }
+    if let Some(ll) = ready.lossless.as_deref() {
+        extras.push(
+            ll.flush_barrier()
+                .map_err(|error| format!("flush lossless capture log: {error}")),
+        );
+    }
+    if let Some(tap) = ready.stream_tap.as_deref() {
+        extras.push(
+            tap.flush_barrier()
+                .map_err(|error| format!("flush stream tap log: {error}")),
+        );
+    }
+    finish_shutdown(served, &ready.log, combine_shutdown_extras(extras))
 }
 
 fn stop_on_setup_error(server: genesis_wiretap::server::RunningServer, error: String) -> String {
@@ -453,13 +707,13 @@ impl UpPrepared {
             Err(error) => return Err(stop_on_setup_error(server, error.to_string())),
         };
         let mut state = match ProxyState::new(server.base_url.clone(), Arc::clone(&log), log_path) {
-            Ok(state) => state,
+            Ok(state) => state.with_sanitizer(default_http_sanitizer()),
             Err(error) => return Err(stop_on_setup_error(server, error)),
         };
         if let Some(assets) = console_assets {
             state = state.with_console_assets(assets);
         }
-        if let Some(rules) = match load_rules_flag(&self.flags) {
+        if let Some(rules) = match load_rules_for_flags(&self.flags) {
             Ok(rules) => rules,
             Err(error) => return Err(stop_on_setup_error(server, error)),
         } {
@@ -568,20 +822,41 @@ pub(super) async fn run_up(flags: Flags) -> Result<(), String> {
 }
 
 pub(super) async fn stdio_command(args: &[String]) -> ! {
-    let (flags, command, profile) = checked(parse_stdio_args(args));
+    let (mut flags, command, mut profile) = checked(parse_stdio_args(args));
+    if flags.has("help") {
+        print_mode_help(CliMode::Stdio);
+        std::process::exit(0);
+    }
+    let connector = checked(apply_connector_defaults(&mut flags));
+    if !flags.has("profile")
+        && let Some(prof_name) = connector
+            .as_ref()
+            .and_then(|c| c.manifest.profile.as_deref())
+    {
+        profile = checked(genesis_wiretap::stdio::StdioProfile::parse(prof_name));
+    }
     let console_port = flags.get("console").map_or(0, |v| {
         checked(
             v.parse::<u16>()
                 .map_err(|error| format!("invalid --console {v:?}: {error}")),
         )
     });
-    let rules = checked(load_rules_flag(&flags));
+    let rules = checked(load_rules_for_flags(&flags));
+    let console_assets = checked(console_assets_for(&flags));
     let config = genesis_wiretap::stdio::StdioTapConfig {
         command,
         log_path: flags.get("log").map(str::to_string),
         console_port: (!flags.has("no-console")).then_some(console_port),
     };
-    match genesis_wiretap::stdio::run_with_profile_and_rules(config, profile, rules).await {
+    match genesis_wiretap::stdio::run_with_options(
+        config,
+        profile,
+        rules,
+        Some(default_http_sanitizer()),
+        console_assets,
+    )
+    .await
+    {
         Ok(code) => std::process::exit(code),
         Err(e) => exit_error(1, &e),
     }

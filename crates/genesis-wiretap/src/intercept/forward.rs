@@ -363,6 +363,7 @@ where
         lossless,
         &budget,
         None,
+        None,
     )
     .await
 }
@@ -516,6 +517,7 @@ async fn apply_intercept_request_rules(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn serve_tls_requests_boxed(
     tls: BoxedIo,
     authority: &ConnectAuthority,
@@ -524,6 +526,7 @@ pub(super) async fn serve_tls_requests_boxed(
     lossless: Option<&LosslessLog>,
     budget: &InterceptBudget,
     rules: Option<&crate::rules::RuleEngine>,
+    stream_tap: Option<&Arc<crate::provider_streams::StreamTapSink>>,
 ) -> Result<(), String> {
     let mut stream = BufReader::new(tls);
     while let Some((mut head, framing)) = read_tls_request(&mut stream, budget.idle_timeout).await?
@@ -538,7 +541,7 @@ pub(super) async fn serve_tls_requests_boxed(
         let close = super::http::has_header_token(&head.headers, "connection", "close");
         let id = log.next_id();
         let start = Instant::now();
-        let origin_target = normalize_target(&head.target);
+        let origin_target = normalize_target(&head.target).into_owned();
         let url = authority.url(&head.target);
         if let InterceptRuleDecision::Handled { keep_going } = apply_intercept_request_rules(
             rules,
@@ -585,6 +588,7 @@ pub(super) async fn serve_tls_requests_boxed(
             log,
             lossless,
             budget,
+            stream_tap,
         )
         .await?;
         stream = returned;
@@ -604,6 +608,7 @@ pub(super) struct FirstPlainRequest {
 
 /// Forward plain-HTTP (`http://...` absolute-URI) requests over a keep-alive
 /// client connection through the shared Hyper HTTP/1.1 client and relay.
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn serve_plain_http_requests_boxed(
     mut stream: BufReader<BoxedIo>,
     first: FirstPlainRequest,
@@ -611,6 +616,7 @@ pub(super) async fn serve_plain_http_requests_boxed(
     lossless: Option<&LosslessLog>,
     budget: &InterceptBudget,
     rules: Option<&crate::rules::RuleEngine>,
+    stream_tap: Option<&Arc<crate::provider_streams::StreamTapSink>>,
 ) -> Result<(), String> {
     let first_headers = match timeout(
         budget.idle_timeout,
@@ -708,6 +714,7 @@ pub(super) async fn serve_plain_http_requests_boxed(
             log,
             lossless,
             budget,
+            stream_tap,
         )
         .await?;
         stream = returned;
@@ -750,6 +757,7 @@ async fn complete_forwarded_exchange(
     log: &WireLog,
     lossless: Option<&LosslessLog>,
     budget: &InterceptBudget,
+    stream_tap: Option<&Arc<crate::provider_streams::StreamTapSink>>,
 ) -> Result<(BufReader<BoxedIo>, ExchangeDisposition), String> {
     let mut stream = outcome.reader;
     let mut driver = outcome.driver;
@@ -777,6 +785,12 @@ async fn complete_forwarded_exchange(
         }
     };
 
+    let tap_meta = (
+        crate::provider_streams::extract_request_hint(&request_body.bytes),
+        crate::provider_streams::extract_trace_id_from_headers(
+            head.headers.iter().map(|(k, v)| (k.as_str(), v.as_str())),
+        ),
+    );
     log_intercept_request(log, lossless, id, url, head, &request_body).map_err(capture_error)?;
     // Release request capture memory and permits before buffering the response.
     drop(request_body);
@@ -806,17 +820,50 @@ async fn complete_forwarded_exchange(
             return Err(error);
         }
     };
-    let relay = ResponseRelay {
+    let bodiless = head.method.eq_ignore_ascii_case("HEAD") || matches!(tapped.status, 204 | 304);
+    let result = ResponseRelay {
         id,
         log,
         lossless,
         start,
         budget,
-        bodiless: head.method.eq_ignore_ascii_case("HEAD") || matches!(tapped.status, 204 | 304),
+        bodiless,
         client_version: head.version,
         close,
-    };
-    let result = relay.send(&mut stream, &tapped, response.into_body()).await;
+    }
+    .send(
+        &mut stream,
+        &tapped,
+        response.into_body(),
+        if bodiless {
+            None
+        } else {
+            stream_tap.and_then(|sink| {
+                let ct = tapped
+                    .headers
+                    .iter()
+                    .find(|(k, _)| k.eq_ignore_ascii_case("content-type"))
+                    .and_then(|(_, v)| std::str::from_utf8(v).ok());
+                let ce = tapped
+                    .headers
+                    .iter()
+                    .find(|(k, _)| k.eq_ignore_ascii_case("content-encoding"))
+                    .and_then(|(_, v)| std::str::from_utf8(v).ok());
+                sink.start_exchange(
+                    id,
+                    url,
+                    Some(host_label),
+                    tap_meta.0,
+                    tap_meta.1,
+                    tapped.status,
+                    ct,
+                    ce,
+                    start,
+                )
+            })
+        },
+    )
+    .await;
     stop_driver(&mut driver).await;
     if let Err(text) = result {
         check_logs(log, lossless)?;

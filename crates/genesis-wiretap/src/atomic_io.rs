@@ -81,9 +81,19 @@ fn sync_directory(path: &Path) {
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
-    if let Ok(dir) = std::fs::File::open(parent) {
-        // Best-effort post-rename directory fsync; failure does not undo the rename.
-        let _ = dir.sync_all();
+    if let Ok(dir) = std::fs::File::open(parent)
+        && let Err(err) = dir.sync_all()
+        && !matches!(
+            err.kind(),
+            io::ErrorKind::InvalidInput
+                | io::ErrorKind::Unsupported
+                | io::ErrorKind::PermissionDenied
+        )
+    {
+        eprintln!(
+            "wiretap: directory fsync warning for {}: {err}",
+            parent.display()
+        );
     }
 }
 

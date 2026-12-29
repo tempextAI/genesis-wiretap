@@ -1,14 +1,19 @@
-//! Capture export (HAR 1.2, POSIX-safe cURL, OpenAPI 3.1, JSONL) and HAR 1.2 import.
+//! Capture export (HAR 1.2, POSIX-safe cURL, OpenAPI 3.1, JSONL, OTLP/JSON,
+//! Mermaid SVG sequence/waterfall, and PDF incident report) and HAR 1.2 import.
 //!
-//! Layer C module: depends only on Layer A (`atomic_io`, `bounded_io`, `log`)
-//! and Layer C (`inspect`).
+//! Layer C module: depends only on Layer A (`atomic_io`, `bounded_io`, `log`),
+//! Layer B (`provider_streams`), and Layer C (`inspect`).
 
 mod curl;
 mod har;
 mod import;
+mod mermaid;
+mod otlp;
+mod pdf;
 #[cfg(test)]
 mod tests;
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 
@@ -41,18 +46,24 @@ pub enum ExportFormat {
     Curl,
     OpenApi,
     Jsonl,
+    Otlp,
+    MermaidSvg,
+    Pdf,
 }
 
 impl ExportFormat {
-    /// Parse a CLI format token (`har`, `curl`, `openapi`, or `jsonl`).
+    /// Parse a CLI format token (`har`, `curl`, `openapi`, `jsonl`, `otlp`, `mermaid-svg`, or `pdf`).
     pub fn parse(value: &str) -> Result<Self, String> {
         match value.to_ascii_lowercase().as_str() {
             "har" => Ok(Self::Har),
             "curl" => Ok(Self::Curl),
             "openapi" => Ok(Self::OpenApi),
             "jsonl" => Ok(Self::Jsonl),
+            "otlp" => Ok(Self::Otlp),
+            "mermaid-svg" => Ok(Self::MermaidSvg),
+            "pdf" => Ok(Self::Pdf),
             _ => Err(format!(
-                "unknown export format {value:?} (expected har|curl|openapi|jsonl)"
+                "unknown export format {value:?} (expected har|curl|openapi|jsonl|otlp|mermaid-svg|pdf)"
             )),
         }
     }
@@ -63,7 +74,15 @@ impl ExportFormat {
             Self::Curl => "curl",
             Self::OpenApi => "openapi",
             Self::Jsonl => "jsonl",
+            Self::Otlp => "otlp",
+            Self::MermaidSvg => "mermaid-svg",
+            Self::Pdf => "pdf",
         }
+    }
+
+    /// True when the export produces binary (non-UTF-8 text) output.
+    pub const fn is_binary(self) -> bool {
+        matches!(self, Self::Pdf)
     }
 }
 
@@ -108,16 +127,21 @@ pub struct ImportSummary {
 }
 
 pub(crate) struct PairedExchange {
+    pub(crate) session_idx: usize,
+    pub(crate) ordinal: usize,
     pub(crate) req: WireEvent,
     pub(crate) responses: Vec<WireEvent>,
     pub(crate) ws_frames: Vec<WireEvent>,
+    pub(crate) verdicts: Vec<WireEvent>,
+    pub(crate) first_stream_t: Option<u64>,
 }
 
-/// Export a wire-event JSONL capture into the requested format.
+/// Export a wire-event JSONL capture into raw bytes for any supported format
+/// (including binary PDF reports).
 ///
 /// When `options.out_path` is `Some`, writes atomically after verifying that
 /// the output does not alias `options.log_path`.
-pub fn export_capture(options: &ExportOptions) -> Result<String, String> {
+pub fn export_capture_bytes(options: &ExportOptions) -> Result<Vec<u8>, String> {
     validate_path("log", &options.log_path)?;
     if let Some(out_path) = options.out_path.as_deref() {
         ensure_distinct_paths(&options.log_path, out_path)?;
@@ -134,23 +158,54 @@ pub fn export_capture(options: &ExportOptions) -> Result<String, String> {
         },
     )?;
 
-    let rendered = match options.format {
+    let bytes = match options.format {
         ExportFormat::Har => {
             let exchanges = pair_exchanges(events);
-            har::render(&exchanges, options.filter.as_ref())?
+            har::render(&exchanges, options.filter.as_ref())?.into_bytes()
         }
         ExportFormat::Curl => {
             let exchanges = pair_exchanges(events);
-            curl::render(&exchanges, options.filter.as_ref())
+            curl::render(&exchanges, options.filter.as_ref()).into_bytes()
         }
-        ExportFormat::OpenApi => export_openapi(events, options.filter.as_ref())?,
-        ExportFormat::Jsonl => export_jsonl(&events, options.filter.as_ref())?,
+        ExportFormat::OpenApi => export_openapi(events, options.filter.as_ref())?.into_bytes(),
+        ExportFormat::Jsonl => export_jsonl(&events, options.filter.as_ref())?.into_bytes(),
+        ExportFormat::Otlp => {
+            let summaries = crate::provider_streams::analyze_wire_events_indexed(&events)?;
+            let exchanges = pair_exchanges(events);
+            otlp::render(&exchanges, &summaries, options.filter.as_ref())?.into_bytes()
+        }
+        ExportFormat::MermaidSvg => {
+            let summaries = crate::provider_streams::analyze_wire_events_indexed(&events)?;
+            let exchanges = pair_exchanges(events);
+            mermaid::render_svg(&exchanges, &summaries, options.filter.as_ref())?.into_bytes()
+        }
+        ExportFormat::Pdf => {
+            let summaries = crate::provider_streams::analyze_wire_events_indexed(&events)?;
+            let exchanges = pair_exchanges(events);
+            pdf::render_pdf(&exchanges, &summaries, options.filter.as_ref())?
+        }
     };
 
     if let Some(out_path) = options.out_path.as_deref() {
-        write_private_atomic(Path::new(out_path), rendered.as_bytes())?;
+        write_private_atomic(Path::new(out_path), &bytes)?;
     }
-    Ok(rendered)
+    Ok(bytes)
+}
+
+/// Export a wire-event JSONL capture into a UTF-8 text format.
+///
+/// For binary formats such as [`ExportFormat::Pdf`], use
+/// [`export_capture_bytes`].
+pub fn export_capture(options: &ExportOptions) -> Result<String, String> {
+    if options.format.is_binary() {
+        return Err(format!(
+            "export format {:?} produces binary output; use export_capture_bytes",
+            options.format.as_str()
+        ));
+    }
+    let bytes = export_capture_bytes(options)?;
+    String::from_utf8(bytes)
+        .map_err(|error| format!("{} export is not UTF-8: {error}", options.format.as_str()))
 }
 
 fn export_openapi(events: Vec<WireEvent>, filter: Option<&FilterExpr>) -> Result<String, String> {
@@ -509,6 +564,7 @@ pub(crate) fn pair_exchanges(events: Vec<WireEvent>) -> Vec<PairedExchange> {
     let mut exchanges: Vec<PairedExchange> = Vec::new();
     let mut latest: BTreeMap<u64, usize> = BTreeMap::new();
     let mut seen_zero = false;
+    let mut session_idx = 0usize;
 
     for event in events {
         let is_zero = matches!(
@@ -522,6 +578,7 @@ pub(crate) fn pair_exchanges(events: Vec<WireEvent>) -> Vec<PairedExchange> {
         if is_zero {
             if seen_zero {
                 latest.clear();
+                session_idx = session_idx.saturating_add(1);
             }
             seen_zero = true;
         }
@@ -529,9 +586,13 @@ pub(crate) fn pair_exchanges(events: Vec<WireEvent>) -> Vec<PairedExchange> {
             WireEvent::Request { id, .. } => {
                 let idx = exchanges.len();
                 exchanges.push(PairedExchange {
+                    session_idx,
+                    ordinal: idx,
                     req: event,
                     responses: Vec::new(),
                     ws_frames: Vec::new(),
+                    verdicts: Vec::new(),
+                    first_stream_t: None,
                 });
                 latest.insert(id, idx);
             }
@@ -549,7 +610,27 @@ pub(crate) fn pair_exchanges(events: Vec<WireEvent>) -> Vec<PairedExchange> {
                     exchange.ws_frames.push(event);
                 }
             }
-            WireEvent::Verdict { .. } | WireEvent::Note { .. } => {}
+            WireEvent::Verdict { id, .. } => {
+                if let Some(&idx) = latest.get(&id)
+                    && let Some(exchange) = exchanges.get_mut(idx)
+                {
+                    exchange.verdicts.push(event);
+                }
+            }
+            WireEvent::Note { t, ref text, .. } => {
+                if let Some(rest) = text.strip_prefix("sse[")
+                    && let Some((id_str, payload)) = rest.split_once("] ")
+                    && !payload.starts_with("idle timeout")
+                    && !payload.starts_with("stream error:")
+                    && !payload.starts_with("client stalled")
+                    && !payload.starts_with("note cap (")
+                    && let Ok(id) = id_str.parse::<u64>()
+                    && let Some(&idx) = latest.get(&id)
+                    && let Some(exchange) = exchanges.get_mut(idx)
+                {
+                    exchange.first_stream_t.get_or_insert(t);
+                }
+            }
         }
     }
     exchanges
@@ -734,13 +815,13 @@ pub(crate) fn resolve_http_url(
             format!("http://{host}/{path}")
         }
     };
-    sanitize_url_controls(&raw)
+    sanitize_url_controls(&raw).into_owned()
 }
 
-fn sanitize_url_controls(url: &str) -> String {
+fn sanitize_url_controls(url: &str) -> Cow<'_, str> {
     const HEX: &[u8; 16] = b"0123456789ABCDEF";
     if !url.bytes().any(|byte| !(0x21..0x7f).contains(&byte)) {
-        return url.to_string();
+        return Cow::Borrowed(url);
     }
     let mut out = String::with_capacity(url.len());
     for byte in url.bytes() {
@@ -752,7 +833,7 @@ fn sanitize_url_controls(url: &str) -> String {
             out.push(char::from(byte));
         }
     }
-    out
+    Cow::Owned(out)
 }
 
 fn is_safe_host(host: &str) -> bool {

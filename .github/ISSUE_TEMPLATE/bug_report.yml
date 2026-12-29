@@ -12,7 +12,7 @@ body:
     attributes:
       label: Binary version
       description: Paste the exact output of `genesis-wiretap --version`.
-      placeholder: genesis-wiretap 1.0.0
+      placeholder: genesis-wiretap 1.1.0
     validations:
       required: true
   - type: input

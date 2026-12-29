@@ -124,7 +124,7 @@ impl PlainHttpTarget {
             .path_and_query()
             .map(|pq| pq.as_str())
             .filter(|pq| !pq.is_empty())
-            .map(normalize_target)
+            .map(|pq| normalize_target(pq).into_owned())
             .unwrap_or_else(|| "/".to_string());
         Ok(Self {
             connect_host,
@@ -808,11 +808,11 @@ pub(super) async fn pump_request_body<R: AsyncBufRead + Unpin + Send>(
     (reader, result)
 }
 
-pub(super) fn normalize_target(target: &str) -> String {
+pub(super) fn normalize_target(target: &str) -> std::borrow::Cow<'_, str> {
     if target.starts_with('/') {
-        target.to_string()
+        std::borrow::Cow::Borrowed(target)
     } else {
-        format!("/{target}")
+        std::borrow::Cow::Owned(format!("/{target}"))
     }
 }
 
@@ -829,12 +829,16 @@ pub(super) fn redact_header(name: &str, value: &str) -> String {
     redact_header_value(name, value)
 }
 
-pub(super) fn redact_header_bytes(name: &str, raw_bytes: &[u8], text: &str) -> String {
+pub(super) fn redact_header_bytes<'a>(
+    name: &str,
+    raw_bytes: &'a [u8],
+    text: &'a str,
+) -> std::borrow::Cow<'a, str> {
     if let Ok(utf8) = std::str::from_utf8(raw_bytes) {
-        redact_header_value(name, utf8)
+        crate::log::redact_header_value_cow(name, utf8)
     } else if is_sensitive_header(name) {
-        format!("[redacted {} bytes]", raw_bytes.len())
+        std::borrow::Cow::Owned(format!("[redacted {} bytes]", raw_bytes.len()))
     } else {
-        text.to_string()
+        std::borrow::Cow::Borrowed(text)
     }
 }

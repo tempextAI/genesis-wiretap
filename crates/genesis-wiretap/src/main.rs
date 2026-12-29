@@ -12,14 +12,30 @@ mod capture;
 mod console;
 #[path = "cli/exec.rs"]
 mod exec;
+#[path = "cli/exec_wrappers.rs"]
+mod exec_wrappers;
 #[path = "cli/flags.rs"]
 mod flags;
 #[path = "cli/gates.rs"]
 mod gates;
+#[path = "cli/help.rs"]
+mod help;
 #[path = "cli/listen.rs"]
 mod listen;
 #[path = "cli/mcp_call.rs"]
 mod mcp_call;
+#[path = "cli/mcp_setup.rs"]
+mod mcp_setup;
+#[path = "cli/shell.rs"]
+mod shell;
+#[path = "cli/spec.rs"]
+mod spec;
+#[path = "cli/spec_render.rs"]
+mod spec_render;
+#[path = "cli/status.rs"]
+mod status;
+#[path = "cli/streams.rs"]
+mod streams;
 #[path = "cli/transfer.rs"]
 mod transfer;
 #[path = "cli/usage.rs"]
@@ -33,8 +49,14 @@ use console::*;
 use exec::*;
 use flags::*;
 use gates::*;
+use help::*;
 use listen::*;
 use mcp_call::*;
+use mcp_setup::*;
+use shell::*;
+use spec::*;
+use status::*;
+use streams::*;
 use transfer::*;
 use usage::*;
 use view::*;
@@ -59,6 +81,15 @@ fn checked<T>(result: Result<T, String>) -> T {
     result.unwrap_or_else(|error| exit_error(2, &error))
 }
 
+fn write_stdout(text: &str) -> Result<(), String> {
+    use std::io::Write;
+    let mut stdout = std::io::stdout().lock();
+    stdout
+        .write_all(text.as_bytes())
+        .and_then(|()| stdout.flush())
+        .map_err(|error| format!("writing stdout: {error}"))
+}
+
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -79,13 +110,20 @@ async fn main() {
     let unique: &[&str] = match parsed_mode {
         Some(CliMode::Stdio) => stdio_command(rest).await,
         Some(CliMode::Exec) => exec_command(rest).await,
+        Some(CliMode::Shell) => shell_command(rest).await,
         Some(CliMode::McpCall) => mcp_call_command(rest).await,
+        Some(CliMode::McpSetup) => mcp_setup_command(rest),
         Some(CliMode::Connectors) => std::process::exit(checked(run_connectors(rest))),
+        Some(CliMode::Providers) => std::process::exit(checked(run_providers(rest))),
+        Some(CliMode::Streams) => std::process::exit(checked(run_streams(rest))),
         Some(CliMode::Plugin) => std::process::exit(checked(run_plugin(rest).await)),
-        Some(CliMode::Describe | CliMode::Health | CliMode::Version) => &["format"],
-        Some(CliMode::Api) => &["log", "demo", "tshark", "format"],
+        Some(CliMode::Describe | CliMode::Health | CliMode::Version | CliMode::TrustEnv) => {
+            &["format"]
+        }
+        Some(CliMode::Api) => &["log", "capture", "demo", "tshark", "format"],
         Some(CliMode::Tui) => &[
             "log",
+            "capture",
             "demo",
             "tshark",
             "replay-target",
@@ -93,36 +131,42 @@ async fn main() {
             "width",
             "height",
         ],
+        Some(CliMode::Completions | CliMode::Man) => &["shell", "out", "output"],
         _ => &[],
     };
-    let flags = checked(Flags::parse_with_unique(rest, unique));
-    if let Some(cli_mode) = parsed_mode
-        && matches!(
-            cli_mode,
-            CliMode::Describe | CliMode::Health | CliMode::Version
-        )
-    {
+    let positional_as = parsed_mode.and_then(CliMode::positional_flag);
+    let mut flags = checked(Flags::parse_with_options(rest, unique, positional_as));
+    if let Some(cli_mode) = parsed_mode {
         if let Some(allowed) = cli_mode.allowed_flags() {
             checked(flags.ensure_only(cli_mode.as_str(), allowed));
         }
-        checked(parse_meta_format(
-            cli_mode.as_str(),
-            &flags,
-            cli_mode == CliMode::Version,
-        ));
+        checked(flags.normalize_aliases(cli_mode.flag_aliases()));
+        if matches!(
+            cli_mode,
+            CliMode::Describe | CliMode::Health | CliMode::Version
+        ) {
+            checked(parse_meta_format(
+                cli_mode.as_str(),
+                &flags,
+                cli_mode == CliMode::Version,
+            ));
+        }
+        if cli_mode == CliMode::TrustEnv {
+            checked(validate_trust_env_format(&flags));
+        }
     }
-    // `genesis-wiretap <mode> --help` prints usage instead of demanding the
-    // mode's required flags.
+    // `genesis-wiretap <mode> --help` prints focused help instead of demanding
+    // the mode's required flags.
     if flags.has("help") {
-        print_usage();
+        match parsed_mode {
+            Some(cli_mode) => print_mode_help(cli_mode),
+            None => print_usage(),
+        }
         return;
     }
     let Some(cli_mode) = parsed_mode else {
         exit_error(2, &format!("unknown mode {mode:?} (see --help)"));
     };
-    if let Some(allowed) = cli_mode.allowed_flags() {
-        checked(flags.ensure_only(cli_mode.as_str(), allowed));
-    }
     if cli_mode == CliMode::Sanitize {
         checked(flags.validate_sanitize());
     }
@@ -138,7 +182,7 @@ async fn main() {
         checked(validate_import_flags(&flags));
     }
     if cli_mode == CliMode::Intercept {
-        checked(intercept_config(&flags));
+        checked(intercept_options(&flags));
     }
     if let Err(error) = dispatch(cli_mode, flags).await {
         exit_error(1, &error);
@@ -203,11 +247,17 @@ async fn dispatch(mode: CliMode, flags: Flags) -> Result<(), String> {
             Ok(())
         }
         CliMode::Mcp => run_mcp().await,
+        CliMode::Completions => run_completions(&flags),
+        CliMode::Man => run_man(&flags),
         CliMode::Stdio
         | CliMode::Connectors
+        | CliMode::Providers
+        | CliMode::Streams
         | CliMode::Plugin
         | CliMode::Exec
-        | CliMode::McpCall => Err(format!("mode {} runs before flag dispatch", mode.as_str())),
+        | CliMode::Shell
+        | CliMode::McpCall
+        | CliMode::McpSetup => Err(format!("mode {} runs before flag dispatch", mode.as_str())),
     }
 }
 

@@ -1,11 +1,11 @@
 [package]
 name = "genesis-wiretap"
-version = "1.0.0"
+version = "1.1.0"
 description = "Protocol debugging and capture analyzer for HTTP/1.1, HTTP/2, WebSocket, GraphQL, gRPC, stdio, and MCP traffic"
 edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true
-license = "Apache-2.0"
+license.workspace = true
 publish = true
 readme = "README.md"
 repository = "https://github.com/tempextAI/genesis-wiretap"
@@ -16,7 +16,6 @@ categories = [
   "network-programming",
 ]
 
-homepage = "https://github.com/tempextAI/genesis-wiretap"
 [package.metadata.binstall]
 pkg-url = "{ repo }/releases/download/v{ version }/genesis-wiretap-v{ version }-{ target }.{ archive-format }"
 bin-dir = "genesis-wiretap-v{ version }-{ target }/{ bin }{ binary-ext }"
@@ -26,6 +25,9 @@ pkg-fmt = "tgz"
 pkg-fmt = "zip"
 
 [package.metadata.binstall.overrides.x86_64-pc-windows-gnu]
+pkg-fmt = "zip"
+
+[package.metadata.binstall.overrides.aarch64-pc-windows-msvc]
 pkg-fmt = "zip"
 
 [features]
@@ -44,11 +46,12 @@ serde_json = { workspace = true }
 toml = "0.8"
 axum = { version = "0.8", features = ["ws"] }
 axum-server = { version = "0.8.0", features = ["tls-rustls-no-provider"] }
-rustls = { version = "0.23", default-features = false, features = [
-  "ring",
+rustls = { version = "0.23.49", default-features = false, features = [
   "std",
   "tls12",
 ] }
+# Pure-Rust post-quantum TLS provider (x86_64 with AVX2/AES/ADX/BMI1 or aarch64 with NEON/AES/PMULL/SHA2).
+rustls-graviola = "0.4.6"
 tokio = { version = "1", features = [
   "fs",
   "io-std",
@@ -63,7 +66,6 @@ tokio = { version = "1", features = [
   "time",
 ] }
 tokio-rustls = { version = "0.26", default-features = false, features = [
-  "ring",
   "tls12",
 ] }
 # TLS interception: ephemeral session CA and per-host leaf minting.

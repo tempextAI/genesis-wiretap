@@ -216,8 +216,14 @@ fn supported_versions(result: &Value) -> String {
         .filter_map(Value::as_str)
         .collect();
     let mut summary = format!("supports {}", dates.join(", "));
-    if versions.len() > DISPLAY {
-        summary.push_str(&format!(" (+{})", versions.len() - DISPLAY));
+    if versions.len() > DISPLAY
+        && std::fmt::Write::write_fmt(
+            &mut summary,
+            format_args!(" (+{})", versions.len() - DISPLAY),
+        )
+        .is_err()
+    {
+        summary.push_str(" (+more)");
     }
     summary
 }

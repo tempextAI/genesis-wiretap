@@ -4,8 +4,8 @@
     "receipt_path": "<DIR>/derived.jsonl.receipt.json",
     "receipt": {
       "schema": "ai.tempext.wiretap.sanitize-receipt/v1",
-      "receipt_id": "eed31eb6f5b4e435be67910bf82b2f38b972e1e4f4c20442f8073b395d905641",
-      "sanitizer_version": "1.0.0",
+      "receipt_id": "b644a6015db001c17fe55e09c7bb258c6caa4fb476d198dc68f0ea9a2b5cd303",
+      "sanitizer_version": "1.1.0",
       "capture_format": "wire_event_v1",
       "placeholder_scheme": "ai.tempext.wiretap.redaction-placeholder/v1",
       "policy": {

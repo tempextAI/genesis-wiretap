@@ -247,6 +247,100 @@ pub fn run(arguments: &Value) -> Result<SanitizeCaptureReport, SanitizeError> {
     run_with_cancellation(arguments, SanitizeCancellation::default())
 }
 
+/// Sanitize bounded JSONL capture bytes in memory using the built-in default
+/// redaction policy. Used by the Web Workbench `/__wiretap/export-sanitized`
+/// route so captures can be exported safely without leaving temporary files.
+pub fn sanitize_jsonl_bytes(
+    input: &[u8],
+    max_output_bytes: usize,
+) -> Result<Vec<u8>, SanitizeError> {
+    if input.len() > max_output_bytes {
+        return Err(SanitizeError::Operation(format!(
+            "capture exceeds the {max_output_bytes} byte limit"
+        )));
+    }
+    let output_limit = byte_count(max_output_bytes)?;
+    let deadline = Instant::now() + WORKER_TIMEOUT;
+    let policy = load_policy(None)?;
+    let mut counters = Counters::new(
+        &policy,
+        deadline,
+        SanitizeCancellation::default(),
+        output_limit,
+    );
+    let mut output = Vec::with_capacity(input.len().min(max_output_bytes));
+    let mut output_hashes = HashState::new();
+    let mut event_state = EventState::default();
+    let mut capture_format = None;
+
+    let limits = crate::bounded_io::JsonlStreamLimits {
+        max_total_bytes: max_output_bytes,
+        max_line_bytes: MAX_EVENT_BYTES.saturating_add(2),
+        max_records: None,
+        line_floor_bytes: crate::bounded_io::DEFAULT_LINE_FLOOR_BYTES,
+    };
+    let mut reader = std::io::Cursor::new(input);
+    crate::bounded_io::stream_jsonl_lines(
+        &mut reader,
+        "capture",
+        limits,
+        |_line_no,
+         _raw,
+         content|
+         -> Result<crate::bounded_io::StreamControl, StreamSanitizeError> {
+            counters.check_deadline()?;
+            if content.iter().all(u8::is_ascii_whitespace) {
+                return Ok(crate::bounded_io::StreamControl::Continue);
+            }
+            let (format, encoded) = encode_sanitized_event(
+                content,
+                capture_format,
+                &mut event_state,
+                &policy,
+                &mut counters,
+                MAX_EVENT_BYTES,
+            )?;
+            capture_format = Some(format);
+            write_encoded_event(&mut output, &mut output_hashes, &encoded, output_limit)?;
+            event_state.written = event_state.written.checked_add(1).ok_or_else(|| {
+                SanitizeError::Operation("sanitized event count overflow".to_string())
+            })?;
+            Ok(crate::bounded_io::StreamControl::Continue)
+        },
+    )
+    .map_err(|error| match error {
+        StreamSanitizeError::Sanitize(error) => error,
+        StreamSanitizeError::Stream(message) => {
+            if message.contains(" line ") && message.contains(" exceeds the ") {
+                SanitizeError::Operation(format!(
+                    "capture event exceeds the {MAX_EVENT_BYTES} byte limit ({message})"
+                ))
+            } else {
+                SanitizeError::Operation(message)
+            }
+        }
+    })?;
+    counters.check_deadline()?;
+    Ok(output)
+}
+
+/// Shared HTTP status-code adapter over [`sanitize_jsonl_bytes`] for Layer-D
+/// console surfaces (`proxy`, `console`, `workbench`, `stdio`, `service`).
+pub fn sanitize_for_http_status(
+    input: &[u8],
+    max_output_bytes: usize,
+) -> Result<Vec<u8>, (u16, String)> {
+    sanitize_jsonl_bytes(input, max_output_bytes).map_err(|error| match error {
+        SanitizeError::InvalidArgument(msg) => (400, msg),
+        SanitizeError::Operation(msg)
+            if msg.contains("byte limit") || msg.contains("event limit") =>
+        {
+            (413, msg)
+        }
+        SanitizeError::Operation(msg) => (500, msg),
+    })
+}
+
 pub(crate) fn run_with_cancellation(
     arguments: &Value,
     cancellation: SanitizeCancellation,

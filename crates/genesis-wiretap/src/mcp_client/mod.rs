@@ -6,10 +6,12 @@ mod tests;
 mod transport;
 mod web;
 
+use std::fmt;
 use std::time::Instant as StdInstant;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use zeroize::Zeroize;
 
 pub use oauth::{OAuthCheck, OAuthDiagnostics};
 pub use transport::{
@@ -71,7 +73,7 @@ impl McpAction {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct McpCallRequest {
     pub target_url: String,
@@ -82,6 +84,29 @@ pub struct McpCallRequest {
     #[serde(default)]
     pub bearer_token: Option<String>,
     pub action: McpAction,
+}
+
+impl fmt::Debug for McpCallRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("McpCallRequest")
+            .field("target_url", &self.target_url)
+            .field("protocol_version", &self.protocol_version)
+            .field("session_id", &self.session_id)
+            .field(
+                "bearer_token",
+                &self.bearer_token.as_ref().map(|_| "[REDACTED]"),
+            )
+            .field("action", &self.action)
+            .finish()
+    }
+}
+
+impl Drop for McpCallRequest {
+    fn drop(&mut self) {
+        if let Some(token) = self.bearer_token.as_mut() {
+            token.zeroize();
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

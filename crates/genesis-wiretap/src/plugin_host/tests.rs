@@ -393,6 +393,17 @@ fn collector_byte_budget_kills_before_memory_grows() {
     let mut config = PluginHostConfig::new("/bin/ls");
     config.max_collected_bytes = 512;
     let mut collector = Collector::new(&config);
+    let small = PluginMessage::Diagnostic {
+        schema: PLUGIN_SCHEMA_V1.to_string(),
+        diagnostic: Diagnostic {
+            severity: Severity::Info,
+            code: "small".to_string(),
+            message: "ok".to_string(),
+            frame_id: None,
+            retryable: false,
+        },
+    };
+    assert!(collector.absorb(small).is_ok());
     let big = PluginMessage::Diagnostic {
         schema: PLUGIN_SCHEMA_V1.to_string(),
         diagnostic: Diagnostic {
@@ -403,9 +414,21 @@ fn collector_byte_budget_kills_before_memory_grows() {
             retryable: false,
         },
     };
+    let err = collector.absorb(big);
+    assert!(err.is_err_and(|violation| violation.contains("byte cap")));
+    let tiny = PluginMessage::Diagnostic {
+        schema: PLUGIN_SCHEMA_V1.to_string(),
+        diagnostic: Diagnostic {
+            severity: Severity::Info,
+            code: "tiny".to_string(),
+            message: "ok".to_string(),
+            frame_id: None,
+            retryable: false,
+        },
+    };
     assert!(
         collector
-            .absorb(big)
+            .absorb(tiny)
             .is_err_and(|violation| violation.contains("byte cap"))
     );
 }
@@ -455,8 +478,22 @@ async fn bounded_line_plugin_policy() -> TestResult {
 fn a_cut_body_reaches_plugins_marked_truncated() {
     let whole = "whole".to_string();
     let cut = format!("{whole}{}", crate::log::truncation_marker(9_000_000));
-    assert!(captured_content(Some(&cut)).truncated);
-    assert!(!captured_content(Some(&whole)).truncated);
+    let cut_content = captured_content(Some(&cut));
+    assert!(cut_content.truncated);
+    assert!(
+        cut_content
+            .data
+            .as_deref()
+            .is_some_and(|t| t.starts_with("whole"))
+    );
+    let whole_content = captured_content(Some(&whole));
+    assert!(!whole_content.truncated);
+    assert_eq!(whole_content.data.as_deref(), Some("whole"));
+    assert_eq!(whole_content.size_bytes, 5);
+    let empty_content = captured_content(None);
+    assert!(!empty_content.truncated);
+    assert!(empty_content.data.is_none());
+    assert_eq!(empty_content.size_bytes, 0);
 }
 
 #[test]

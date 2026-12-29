@@ -177,7 +177,15 @@ mod tests {
     fn non_json_bodies_compare_raw() {
         let a = cap(200, "text/plain", "hello");
         let b = cap(200, "text/plain", "hello ");
-        assert!(!compare(&a, &b).matched);
-        assert!(compare(&a, &a.clone()).matched);
+        let diff = compare(&a, &b);
+        assert!(!diff.matched);
+        assert!(
+            diff.reasons.iter().any(|reason| reason.contains("body")),
+            "expected raw body diff reason, got {:?}",
+            diff.reasons
+        );
+        let same = compare(&a, &a.clone());
+        assert!(same.matched);
+        assert!(same.reasons.is_empty());
     }
 }

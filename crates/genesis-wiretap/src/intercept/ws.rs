@@ -339,10 +339,10 @@ fn capture_response_headers(headers: &http::HeaderMap) -> CapturedWsResponseHead
         let text = String::from_utf8_lossy(raw);
         let redacted = redact_header_bytes(name.as_str(), raw, &text);
         let lower = name.as_str().to_ascii_lowercase();
-        logged.insert(lower.clone(), redacted.clone());
-        ordered.push((lower, redacted.clone()));
+        logged.insert(lower.clone(), redacted.as_ref().to_owned());
+        ordered.push((lower, redacted.as_ref().to_owned()));
         lossless.push(if is_sensitive_header(name.as_str()) {
-            RawHeader::new(name.as_str(), redacted)
+            RawHeader::new(name.as_str(), redacted.into_owned())
         } else {
             RawHeader::with_value_bytes(name.as_str(), raw)
         });
@@ -728,12 +728,40 @@ pub(super) async fn relay_ws_streams(
             if let Some(msg) = close_peer {
                 if peer_is_upstream {
                     // Propagate close frame and flush client's queued close ack best-effort.
-                    let _ = timeout(CLOSE_FLUSH_TIMEOUT, upstream_ws.send(msg)).await;
-                    let _ = timeout(CLOSE_FLUSH_TIMEOUT, client_ws.flush()).await;
+                    if !matches!(
+                        timeout(CLOSE_FLUSH_TIMEOUT, upstream_ws.send(msg)).await,
+                        Ok(Ok(()))
+                    ) {
+                        eprintln!(
+                            "wiretap intercept ws[{id}]: upstream close propagate did not complete"
+                        );
+                    }
+                    if !matches!(
+                        timeout(CLOSE_FLUSH_TIMEOUT, client_ws.flush()).await,
+                        Ok(Ok(()))
+                    ) {
+                        eprintln!(
+                            "wiretap intercept ws[{id}]: client close flush did not complete"
+                        );
+                    }
                 } else {
                     // Propagate close frame and flush upstream's queued close ack best-effort.
-                    let _ = timeout(CLOSE_FLUSH_TIMEOUT, client_ws.send(msg)).await;
-                    let _ = timeout(CLOSE_FLUSH_TIMEOUT, upstream_ws.flush()).await;
+                    if !matches!(
+                        timeout(CLOSE_FLUSH_TIMEOUT, client_ws.send(msg)).await,
+                        Ok(Ok(()))
+                    ) {
+                        eprintln!(
+                            "wiretap intercept ws[{id}]: client close propagate did not complete"
+                        );
+                    }
+                    if !matches!(
+                        timeout(CLOSE_FLUSH_TIMEOUT, upstream_ws.flush()).await,
+                        Ok(Ok(()))
+                    ) {
+                        eprintln!(
+                            "wiretap intercept ws[{id}]: upstream close flush did not complete"
+                        );
+                    }
                 }
             }
         }
@@ -745,16 +773,28 @@ pub(super) async fn relay_ws_streams(
             flush_logs(log, lossless)?;
             if let Some(frame) = close_code {
                 // Best-effort RFC 6455 close notification on both peers after logs flush.
-                let _ = timeout(
-                    CLOSE_FLUSH_TIMEOUT,
-                    client_ws.send(Message::Close(Some(frame.clone()))),
-                )
-                .await;
-                let _ = timeout(
-                    CLOSE_FLUSH_TIMEOUT,
-                    upstream_ws.send(Message::Close(Some(frame))),
-                )
-                .await;
+                if !matches!(
+                    timeout(
+                        CLOSE_FLUSH_TIMEOUT,
+                        client_ws.send(Message::Close(Some(frame.clone()))),
+                    )
+                    .await,
+                    Ok(Ok(()))
+                ) {
+                    eprintln!("wiretap intercept ws[{id}]: client error close notification failed");
+                }
+                if !matches!(
+                    timeout(
+                        CLOSE_FLUSH_TIMEOUT,
+                        upstream_ws.send(Message::Close(Some(frame))),
+                    )
+                    .await,
+                    Ok(Ok(()))
+                ) {
+                    eprintln!(
+                        "wiretap intercept ws[{id}]: upstream error close notification failed"
+                    );
+                }
             }
         }
     }

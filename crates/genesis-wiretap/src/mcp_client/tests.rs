@@ -870,3 +870,20 @@ async fn streamable_http_2026_07_28_sends_mcp_method_header() -> TestResult {
     }));
     Ok(())
 }
+
+#[test]
+fn mcp_call_request_debug_redacts_bearer_token() {
+    let secret = ["mcp", "_secret_token_987654"].concat();
+    let req = McpCallRequest {
+        target_url: "http://127.0.0.1:4096/mcp".to_string(),
+        protocol_version: Some("2025-11-25".to_string()),
+        session_id: Some("sess-1".to_string()),
+        bearer_token: Some(secret.clone()),
+        action: McpAction::ListTools,
+    };
+    let rendered = format!("{req:?}");
+    assert!(rendered.contains("[REDACTED]"));
+    assert!(!rendered.contains(&secret));
+    assert!(rendered.contains("http://127.0.0.1:4096/mcp"));
+    assert!(rendered.contains("sess-1"));
+}

@@ -1,0 +1,99 @@
+# Kubernetes Deployment template: app container + genesis-wiretap loopback sidecar.
+#
+# Both containers share pod loopback (127.0.0.1). In-pod callers and
+# `kubectl port-forward` connect directly to 127.0.0.1:4097 on the wiretap
+# sidecar, which forwards to the app on 127.0.0.1:8080 and writes bounded
+# captures into a pod-local emptyDir volume.
+#
+# Note: External Kubernetes Service traffic routes to the Pod IP (eth0), not
+# loopback. To accept external Service traffic directly on wiretap, bind
+# `--host 0.0.0.0` together with TLS certificates (GENESIS_WIRETAP_TLS_CERT /
+# GENESIS_WIRETAP_TLS_KEY) and GENESIS_WIRETAP_LEASE_KEY.
+#
+# Access the live Web Workbench locally via port-forward (no public exposure):
+#   kubectl port-forward deploy/app-with-wiretap 4097:4097
+#   open http://127.0.0.1:4097/__wiretap/
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app-with-wiretap
+  labels:
+    app.kubernetes.io/name: app-with-wiretap
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: app-with-wiretap
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: app-with-wiretap
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: hashicorp/http-echo:1.0
+          args:
+            - "-listen=127.0.0.1:8080"
+            - "-text={\"status\":\"ok\"}"
+          ports:
+            - name: app-http
+              containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+
+        - name: wiretap
+          image: ghcr.io/tempextai/genesis-wiretap:v1.1.0
+          imagePullPolicy: IfNotPresent
+          args:
+            - proxy
+            - --upstream
+            - http://127.0.0.1:8080
+            - --host
+            - 127.0.0.1
+            - --listen
+            - "4097"
+            - --connector
+            - rest-openapi
+            - --log
+            - /var/run/wiretap/capture.jsonl
+          ports:
+            - name: wiretap-http
+              containerPort: 4097
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: wiretap-captures
+              mountPath: /var/run/wiretap
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+      volumes:
+        - name: wiretap-captures
+          emptyDir:
+            sizeLimit: 256Mi

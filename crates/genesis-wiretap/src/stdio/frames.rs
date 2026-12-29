@@ -15,15 +15,15 @@ pub(super) enum InputLine {
     Oversized(Vec<u8>),
 }
 
-pub(super) fn bounded(text: &str) -> String {
+pub(super) fn bounded(text: &str) -> std::borrow::Cow<'_, str> {
     if text.len() <= NOTE_BOUND {
-        return text.to_string();
+        return std::borrow::Cow::Borrowed(text);
     }
     let mut end = NOTE_BOUND;
     while end > 0 && !text.is_char_boundary(end) {
         end -= 1;
     }
-    format!("{}{}", &text[..end], truncation_marker(text.len()))
+    std::borrow::Cow::Owned(format!("{}{}", &text[..end], truncation_marker(text.len())))
 }
 
 pub(super) async fn read_bounded_line<R: AsyncBufRead + Unpin>(

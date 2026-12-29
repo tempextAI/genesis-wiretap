@@ -333,8 +333,10 @@ pub(super) fn apply_body_replace(body: &[u8], replacements: &[ReplaceSpec]) -> O
         if !current.contains(&spec.find) {
             continue;
         }
-        let next = replace_bounded(&current, &spec.find, &spec.replace, MAX_MAP_LOCAL_BYTES);
-        if next != current {
+        if let std::borrow::Cow::Owned(next) =
+            replace_bounded(&current, &spec.find, &spec.replace, MAX_MAP_LOCAL_BYTES)
+            && next != current
+        {
             current = next;
             changed = true;
         }
@@ -342,9 +344,14 @@ pub(super) fn apply_body_replace(body: &[u8], replacements: &[ReplaceSpec]) -> O
     changed.then(|| current.into_bytes())
 }
 
-fn replace_bounded(input: &str, find: &str, replace: &str, max_bytes: usize) -> String {
+fn replace_bounded<'a>(
+    input: &'a str,
+    find: &str,
+    replace: &str,
+    max_bytes: usize,
+) -> std::borrow::Cow<'a, str> {
     if find.is_empty() {
-        return input.to_string();
+        return std::borrow::Cow::Borrowed(input);
     }
     let mut out = String::with_capacity(input.len().min(max_bytes));
     let mut cursor = 0usize;
@@ -355,9 +362,9 @@ fn replace_bounded(input: &str, find: &str, replace: &str, max_bytes: usize) -> 
             if out.len().saturating_add(tail.len()) <= max_bytes {
                 out.push_str(tail);
             } else {
-                return input.to_string();
+                return std::borrow::Cow::Borrowed(input);
             }
-            return out;
+            return std::borrow::Cow::Owned(out);
         };
         let chunk = &input[cursor..cursor + pos];
         if out
@@ -366,11 +373,11 @@ fn replace_bounded(input: &str, find: &str, replace: &str, max_bytes: usize) -> 
             .saturating_add(replace.len())
             > max_bytes
         {
-            return input.to_string();
+            return std::borrow::Cow::Borrowed(input);
         }
         out.push_str(chunk);
         out.push_str(replace);
         cursor += pos + find.len();
     }
-    input.to_string()
+    std::borrow::Cow::Borrowed(input)
 }
